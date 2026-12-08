@@ -390,7 +390,7 @@ void print_help(FILE *stream, int exit_code) {
     fprintf(stream, "  --medium-adjacent-db=[MODE:]DB|off  a frame on the next channel interferes this much\n");
     fprintf(stream, "                            weaker (fg25: 10; em4: off)\n");
     fprintf(stream, "  --medium-loss=P           every frame a receiver would decode is destroyed with probability P\n"
-                    "                            (independent per receiver and frame, a random-loss model's loss probability; 0); bursts of\n"
+                    "                            (independent per receiver and frame: a random-loss model; 0); bursts of\n"
                     "                            frame loss: --medium-loss-burst below\n");
     fprintf(stream, "  --medium-log=FILE         central: one line per frame and receiver (t_end_us src dst\n");
     fprintf(stream, "                            frame_id outcome rx_dbm sinr_min_db)\n");
