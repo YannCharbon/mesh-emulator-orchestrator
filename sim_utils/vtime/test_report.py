@@ -7,6 +7,7 @@ usage: test_report.py <scratch dir>   (default: $TMPDIR; files go to <dir>/test_
 """
 import json, os, shutil, sys
 
+os.environ.pop('WSSIM_STACKS', None)        # the core alone: its schema is docs/scenario.schema.json
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
 import report, runlog, scenario  # noqa: E402

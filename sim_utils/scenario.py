@@ -8,12 +8,22 @@ to phases. This program checks a scenario, previews it, prints its JSON
 Schema, and drives a run with it.
 
 usage:
-  scenario.py --check FILE          errors as JSON: {"ok": bool, "errors": [{"path", "message"}]}
+  scenario.py --check FILE [--topology TOPO]
+                                    errors as JSON: {"ok": bool, "errors": [{"path", "message"}]}; with the
+                                    run's topology (a,b[:dBm] lines), node IDs outside it are refused too
   scenario.py --dry FILE            the expanded phases and an upper bound of the virtual duration (JSON)
-  scenario.py --schema              the JSON Schema of a scenario file (titles, descriptions, units, defaults)
+  scenario.py --schema [--stack S]  the JSON Schema of a scenario file (titles, descriptions, units, defaults);
+                                    with --stack, the schema of a file of stack S: the core's items and that
+                                    stack's own, without another plugin's
   scenario.py --blocks              the building blocks and their parameters (JSON)
+  scenario.py --catalog [--stack S] the vocabulary per stack (Wi-SUN and the stack plugins installed): blocks,
+                                    actions, conditions, selectors, picks, metrics, settings (JSON,
+                                    docs/SCENARIOS.md §13)
   scenario.py drive --ctl SOCK --run DIR --scenario FILE [--programs FILE]
                                     drive a run (sim_utils/vtime/run.sh SCENARIO=FILE does it)
+
+  --stacks DIR (repeatable, before the command): a directory of stack plugins, as the directories of the
+  environment variable WSSIM_STACKS (separated by ":"); Wi-SUN is built in (sim_utils/stacks, §13)
 
 Architecture: the run's conductor (wssimserver --vtime-control=SOCK) pauses
 virtual time whenever this driver has not allowed it to go further; at each
@@ -31,10 +41,11 @@ import json, math, os, random, re, socket, subprocess, sys, time, traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import runlog  # noqa: E402
+import stacks  # noqa: E402
 
 from scenario_schema import (FORMAT, METRICS, SAMPLED, BLOCKS, schema, check, dry, expand,  # noqa: E402
                              default_op, PER_NODE, RANK_METRICS, RANKED_PICKS, REPORT_WINDOW_S,
-                             RANK_ALIASES, fmt_value)
+                             RANK_ALIASES, fmt_value, stack_of, catalog, topology_ids, not_installed)
 
 RESULT_FORMAT = 'wssim-scenario-result 1'
 
@@ -134,7 +145,6 @@ class Driver:
         self.min_node_samples = self.settings.get('min_node_samples', 5)
         self.rank_sent = None
         self.off = {}               # node -> [[t_off, t_on or None]]: when the scenario had it switched off
-        self.parent_min_dbm = self.settings.get('parent_min_dbm', -80)
         self.seq = 0                # node commands: sequence of their acknowledgements
         self.pending_acks = {}      # seq -> (nodes expected, command, kills so far)
         self.disruptions = []       # every disruption, tracked until repaired or the end
@@ -150,8 +160,19 @@ class Driver:
         self.plan = dry(doc)
         self.record['user_steps'] = [{'step': st['step'], 'name': st['name'], 'title': st['title'],
                                       'use': st['use'], 'state': 'pending', 'phases': [], 't_start_s': None,
-                                      't_end_s': None} for st in self.plan['steps']]
+                                      't_end_s': None, **({'block_title': st['block_title']} if 'block_title' in st
+                                                          else {})} for st in self.plan['steps']]
         self.record['window_s'] = self.window_s
+        # The stack (docs/SCENARIOS.md §13, sim_utils/stacks): its adapter
+        # reads and polls the nodes and does what differs per stack
+        self.stack = stacks.get(stack_of(doc))
+        self.parent_min_dbm = self.settings.get('parent_min_dbm', self.stack.defaults.get('parent_min_dbm', -80))
+        self.soft_seqs = set()      # node commands whose refusal is recorded, not fatal
+        self.soft_errors = {}       # seq -> reason
+        if self.stack.id != stacks.DEFAULT:
+            self.record['stack'] = self.stack.id
+        self.sa = self.stack.adapter(self)
+        self.sa.init()
 
     # ------------------------------------------------------------ protocol
 
@@ -166,11 +187,14 @@ class Driver:
             raise Abort('the run ended: ' + r)
         return r
 
-    def node(self, ids, text, ask=False):
+    def node(self, ids, text, ask=False, soft=False):
         """A command to Nanostack programs (ids: "all" or a list), with a
         sequence number: each answers "CTL1 ok|err <seq>", checked at the next
-        pause. ask: a measurement request, whose wakes are not charged."""
+        pause. ask: a measurement request, whose wakes are not charged. soft:
+        a refusal is recorded (soft_errors), not fatal."""
         self.seq += 1
+        if soft:
+            self.soft_seqs.add(self.seq)
         r = self.cmd(f'{"ask" if ask else "node"} {ids} #{self.seq} {text}')
         if not r.startswith('ok '):
             raise Abort(f'conductor refused "{text[:80]}": {r}')
@@ -181,6 +205,10 @@ class Driver:
         for seq, (n, text, kills) in list(self.pending_acks.items()):
             got = [(nid, ok, why) for (nid, sq), (ok, why) in self.run.acks.items() if sq == seq]
             bad = [(nid, why) for nid, ok, why in got if not ok]
+            if seq in self.soft_seqs and bad:
+                self.soft_errors[seq] = '; '.join(f'node {nid}: {why}' for nid, why in bad)
+                bad = []
+            bad = self.sa.ack_filter(bad)
             if bad:
                 raise Abort(f'node command "{text[:80]}" failed: ' +
                             '; '.join(f'node {nid}: {why}' for nid, why in bad[:5]))
@@ -232,16 +260,10 @@ class Driver:
                 return
 
     def refresh(self, net=True, tree=False):
-        """Ask the nodes for their NET1 line (and the border router for its
-        table) now, and read them. These requests are not charged in the
-        power ledger (the conductor's "ask")."""
-        if net:
-            self.node('all', 'stats', ask=True)
-        if tree:
-            self.node('0', 'tree', ask=True)
-        self.run_until(self.now)
-        if self.open_disruptions():
-            self.track(refreshed=True)
+        """Ask the nodes for fresh lines (Wi-SUN: their NET1 line, and the
+        border router's table) now, and read them. These requests are not
+        charged in the power ledger (the conductor's "ask")."""
+        return self.sa.refresh(net, tree)
 
     def note(self, text):
         self.record['events'].append({'t_s': round(self.now, 6), 'text': text})
@@ -287,7 +309,7 @@ class Driver:
         """A sample of every series source now: the nodes' NET1 lines (not
         charged), the medium's counters, a power snapshot; one line in
         series_samples.jsonl (report.json "series")."""
-        self.node('all', 'stats', ask=True)
+        self.sa.poll()
         self.run_until(self.now)
         c = self.counters()
         self._snap(f'{tag}:{self.now:.3f}')
@@ -303,16 +325,19 @@ class Driver:
     # ------------------------------------------------------------ topology
 
     def _positions(self):
+        """Node positions: the server's --positions file, else the run's display/positions.txt (a building given to the
+        run for display only, the links coming from a topology)."""
         try:
             info = open(os.path.join(self.dir, 'run_info.txt')).read()
         except OSError:
-            return {}
+            info = ''
         m = re.search(r'--positions[= ](\S+)', info)
-        if not m:
+        path = m.group(1) if m else os.path.join(self.dir, 'display', 'positions.txt')
+        if not os.path.exists(path):
             return {}
         pos = {}
         try:
-            for line in open(m.group(1)):
+            for line in open(path):
                 line = line.split('#')[0].split()
                 if len(line) >= 4:
                     floor = int(line[4]) if len(line) >= 5 else round(float(line[3]) / 3.5)
@@ -322,10 +347,8 @@ class Driver:
         return pos
 
     def topology(self):
-        """Parents (from fresh NET1 lines), depths, children of the running routers."""
-        self.refresh(net=True, tree=True)
-        par = {n: p for n, p in self.run.parents(self.now).items() if n not in self.killed}
-        return par, runlog.depths(par), runlog.children(par)
+        """Parents (from fresh lines), depths, children of the running nodes."""
+        return self.sa.topology()
 
     def select(self, sel, why_prefix=''):
         """Resolve a selector now: (node IDs, why)."""
@@ -350,9 +373,13 @@ class Driver:
             cand = [n for n in path if dep.get(n) == sel['hop']]
             why = f'the hop-{sel["hop"]} node on the path of node {sel["of"]}'
         elif k == 'storey':
+            if not self.positions:
+                self.positions = self._positions()  # a display copy may arrive after the driver started
             cand = [n for n in routers if self.positions.get(n, (0, 0, 0, None))[3] == sel['storey']]
             why = f'routers on storey {sel["storey"]}'
         elif k == 'area':
+            if not self.positions:
+                self.positions = self._positions()
             x0, y0, x1, y1 = sel['box']
             cand = [n for n in routers if n in self.positions and
                     min(x0, x1) <= self.positions[n][0] <= max(x0, x1) and
@@ -362,10 +389,34 @@ class Driver:
             cand, why = list(self.labels.get(sel['label'], [])), f'the nodes labelled {sel["label"]}'
         elif k == 'step':
             cand, why = list(self.step_off.get(sel['step'], [])), f'the nodes step {sel["step"]} switched off'
+        elif k == 'deepest':
+            # the deepest first: pick first / random take count nodes from
+            # the deepest level down; pick all: every node of the deepest level
+            deep_pick = sel.get('pick', 'all')
+            levels = sorted({dep[n] for n in routers if dep.get(n) is not None}, reverse=True)
+            if sel.get('pick', 'all') in ('all',) or not levels:
+                cand = [n for n in routers if levels and dep.get(n) == levels[0]]
+            else:
+                cand, need = [], sel.get('count', 1)
+                for lv in levels:
+                    cand += [n for n in routers if dep.get(n) == lv]
+                    if len(cand) >= need:
+                        break
+                if sel.get('pick') == 'first':
+                    cand = sorted(cand, key=lambda n: (-dep[n], n))[:need]
+                    sel = dict(sel, pick='all')
+                elif sel.get('pick') == 'random':
+                    if len(cand) > need:
+                        top = [n for n in cand if dep[n] > dep[cand[-1]]]
+                        last = [n for n in cand if dep[n] == dep[cand[-1]]]
+                        cand = top + sorted(rng.sample(last, need - len(top)))
+                    sel = dict(sel, pick='all')
+            why = f'the deepest {self.sa.nodes_word} ({self.sa.depth_word} {levels[0] if levels else "-"})'
         else:
             cand, why = [], 'nothing'
         cand = sorted(set(cand))
         pick, count = sel.get('pick', 'top' if 'rank_by' in sel else 'all'), sel.get('count', 1)
+        why = self.sa.select_why(k, sel, why)
         sub = {n: len(runlog.subtree(par, n)) for n in cand}
         self.last_sel = {'candidates': len(cand)}
         if pick in RANKED_PICKS:
@@ -404,6 +455,16 @@ class Driver:
         elif pick == 'first':
             cand = cand[:count]
             why += ', the first'
+        if k == 'deepest':      # deepest first (an order a stack's action may follow), each with its depth
+            cand = sorted(cand, key=lambda n: (-(dep.get(n) or 0), n))
+            word = self.sa.depth_word
+            why = (f'the deepest {self.sa.nodes_word}, deepest first: '
+                   + (', '.join(f'{n} ({word} {dep.get(n)})' for n in cand) or 'none'))
+            if deep_pick == 'random':
+                why += ' (drawn at random among equals)'
+            self.last_sel['chosen'] = [{'node': n, 'value': dep.get(n)} for n in cand]
+            self.last_sel['rank_by'] = 'depth'
+            return cand, why_prefix + why
         self.last_sel['chosen'] = [{'node': n, 'value': None} for n in cand]
         return cand, why_prefix + why
 
@@ -584,12 +645,17 @@ class Driver:
                 nodes, why, info = pre
                 out.update({k: v for k, v in info.items() if k in ('chosen', 'rank_by', 'rank_unit', 'rank_window',
                                                                    'candidates', 'ranked')})
-            else:
+            elif 'nodes' in a:
                 nodes, why = self.select(a['nodes'])
                 out.update({k: v for k, v in (self.last_sel or {}).items() if k in ('chosen', 'rank_by', 'rank_unit',
                                                                                     'rank_window', 'candidates',
                                                                                     'ranked')})
+            else:                       # a stack's own action without a node selection
+                nodes, why = [], 'no node selection'
             out.update({'nodes': nodes, 'why': why})
+            # a stack's own action (it records it in rec itself)
+            if self.sa.action(a, rec, nodes, why, out) is not stacks.NotMine:
+                return
             if do in ('kill', 'leave'):
                 off = self.step_off.setdefault(rec.get('step_name'), [])
                 off += [n for n in nodes if n not in off]
@@ -664,6 +730,8 @@ class Driver:
                      'detect_t_s': None, 'repair_t_s': None, 'repair_e2e_t_s': None, 'orphan_s': {},
                      'marginal_repaired_s': {}, 'open': True}
                 self.disruptions.append(d)
+                self.sa.disruption_start(d, a, nodes)
+                affected, marginal, isolated = set(d['affected']), d['marginal'], d['isolated']
                 self.last_track = self.now
                 out['affected'] = sorted(affected)
                 out['marginal'] = marginal
@@ -717,14 +785,14 @@ class Driver:
             self.killed.add(n)
             self.kills += 1
             self.off.setdefault(n, []).append([round(self.now, 6), None])
-            # no more packets to or from it (down streams, p2p peers)
-            self.node('all', f'load exclude {n}')
+            self.sa.node_off(n)
 
     def _start(self, n):
         cmdline = self.programs.get(n)
         if not cmdline:
             self.note(f'restart of node {n}: no command line (programs.txt)')
             return
+        cmdline = self.sa.restart_cmdline(n, cmdline)
         base = f'if{n}' if os.path.exists(os.path.join(self.dir, f'if{n}.log')) else 'br' if n == 0 else f'node{n}'
         k = 1
         while os.path.exists(os.path.join(self.dir, f'{base}.r{k}.log')):
@@ -742,9 +810,10 @@ class Driver:
             self.restart_times.setdefault(n, []).append(self.now)
             self.release([n])
             self.run.update()
-            self.node('all', f'load include {n}')
-            # The new instance gets the load in force (its step tag included)
-            if self.load_args:
+            self.sa.node_on(n)
+            # The new instance gets the load in force (its step tag included);
+            # a client of the radio interface takes no Wi-SUN command
+            if self.load_args and n not in getattr(self.run, 'if_nodes', ()):
                 self.node(str(n), f'load set {self.load_args}')
         self.note(f'node {n} started again ({name}: {r})')
 
@@ -766,8 +835,14 @@ class Driver:
         fl = (self.load or {}).get('flows') or ['up']
         return 'up' if 'up' in fl else fl[0]
 
-    def window_metrics(self, t_from, t_to, t_eval, sets, ctr_a=None, ctr_b=None, snap_a=None, snap_b=None):
-        """Every metric of the measurement sets over packets sent in [t_from, t_to)."""
+    def window_metrics(self, t_from, t_to, t_eval, sets, ctr_a=None, ctr_b=None, snap_a=None, snap_b=None,
+                       step=None):
+        """Every metric of the measurement sets over [t_from, t_to), as the
+        stack measures them (step: the step whose own metrics these are)."""
+        return self.sa.window_metrics(t_from, t_to, t_eval, sets, ctr_a, ctr_b, snap_a, snap_b, step=step)
+
+    def base_metrics(self, t_from, t_to, t_eval, sets, ctr_a=None, ctr_b=None, snap_a=None, snap_b=None):
+        """Every metric of the core's measurement sets over packets sent in [t_from, t_to)."""
         m = {'t_from_s': round(t_from, 6), 't_to_s': round(t_to, 6)}
         if 'traffic' in sets:
             m['flows'] = runlog.packet_metrics(self.run, t_from, t_to, t_eval)
@@ -878,7 +953,8 @@ class Driver:
             return (m.get('power') or {}).get(sub)
         if top == 'medium':
             return (m.get('medium') or {}).get(sub)
-        return None
+        v = self.sa.metric_value(m, name, top, sub)
+        return None if v is stacks.NotMine else v
 
     def sets_for(self, c):
         """The measurement sets a condition needs."""
@@ -894,7 +970,12 @@ class Driver:
             return {'queues' if need == 'queues' else need}
         if c.get('is') in ('formed', 'repaired', 'node_event'):
             return {'mesh'}
-        return set()
+        own = self.sa.cond_sets(c)
+        return set() if own is None else own
+
+    def needs_net(self, sets):
+        """Whether measuring these sets needs fresh node lines."""
+        return bool(set(sets) & set(self.sa.net_sets))
 
     def cond(self, c, ref_t, ctx):
         """Evaluate a condition now; returns (bool, detail)."""
@@ -917,66 +998,18 @@ class Driver:
             return self.cond_repaired(c)
         if k == 'metric':
             return self.cond_metric(c, ctx)
-        return False, 'unknown'
+        own = self.sa.condition(k, c, ref_t, ctx)
+        return (False, 'unknown') if own is stacks.NotMine else own
 
     def cond_formed(self, c, ctx):
-        ms = c.get('milestone', 'ready')
-        if c.get('nodes'):
-            nodes = self.select(c['nodes'])[0]
-        else:
-            nodes = [n for n in self.run.routers() if n not in self.killed]
-        # Joined: the milestone in the node's current instance, and the node in
-        # the border router's routing table now (its DAO accepted)
-        t_tree, tree = self.run.br_tree(self.now)
-        done = [n for n in nodes if n in self.run.nodes and ms in self.run.nodes[n].ms and n in tree]
-        frac = len(done) / len(nodes) if nodes else 0
-        ok = frac >= c.get('fraction', 1) - 1e-9
-        detail = f'{len(done)}/{len(nodes)} routers {ms} and in the border router\'s table'
-        stable = c.get('stable_s', 0)
-        if ok and stable:
-            par = self.run.parents(self.now)
-            hist = ctx.setdefault('parents_hist', [])
-            hist.append((self.now, par))
-            last_change = ctx.get('last_change', self.now if len(hist) == 1 else None)
-            if len(hist) >= 2 and hist[-2][1] != par:
-                last_change = self.now
-            if last_change is None:
-                last_change = hist[0][0]
-            ctx['last_change'] = last_change
-            ok = self.now - last_change >= stable - 1e-9
-            detail += f', parents unchanged for {self.now - last_change:.0f} s'
-        return ok, detail
+        return self.sa.cond_formed(c, ctx)
 
     def cond_event(self, c, ref_t, ctx):
-        nodes = ctx.get('event_nodes')
-        if nodes is None:
-            nodes = ctx['event_nodes'] = self.select(c['nodes'])[0]
-        ev = c['event']
-        hit = []
-        for n in nodes:
-            node = self.run.nodes.get(n)
-            if not node:
-                continue
-            if ev == 'joined':
-                if any(t >= ref_t for inst, k, t in node.ms_history if k == c.get('milestone', 'operational')):
-                    hit.append(n)
-            elif ev == 'restarted':
-                if any(t >= ref_t - 1e-9 for t in self.restart_times.get(n, [])):
-                    hit.append(n)
-            else:
-                first = self.run.last_net(n, ref_t)
-                last = self.run.last_net(n, self.now)
-                p0 = first.get('rpl', {}).get('parent') if first else None
-                p1 = last.get('rpl', {}).get('parent') if last else None
-                if ev == 'parent_changed' and last and p1 != p0 and last['t'] > ref_t:
-                    hit.append(n)
-                if ev == 'parent_lost' and last and p1 is None and last['t'] > ref_t:
-                    hit.append(n)
-        return bool(nodes) and len(hit) == len(nodes), f'{ev}: {len(hit)}/{len(nodes)} nodes'
+        return self.sa.cond_event(c, ref_t, ctx)
 
     def cond_repaired(self, c):
         """The last disruption's repair (tracked by track(), whatever the
-        conditions): its routers that can be repaired have a route again; with
+        conditions): its nodes that can be repaired have a route again; with
         e2e, also end to end."""
         if not self.disruptions:
             return True, 'no disruption'
@@ -986,60 +1019,12 @@ class Driver:
         key = 'repair_e2e_t_s' if c.get('e2e') else 'repair_t_s'
         ok = d[key] is not None
         n = len(d['affected'])
-        return ok, (f'{n}/{n} cut-off routers have a route again' + (' end to end' if c.get('e2e') else '')
-                    if ok else f'{d.get("routed", 0)}/{n} cut-off routers have a route again'
-                    + (f', {d.get("e2e_ok", 0)}/{n} end to end' if c.get('e2e') else ''))
+        return ok, self.sa.repaired_detail(d, ok, n, c)
 
     def track(self, refreshed=False):
         """One poll of every open disruption: detection, routes, end-to-end
         repair; a disruption closes when both repairs are seen."""
-        if not refreshed:
-            self.node('all', 'stats', ask=True)
-            self.node('0', 'tree', ask=True)
-            self.run_until(self.now)
-        self.last_track = self.now
-        par = {n: p for n, p in self.run.parents(self.now).items() if n not in self.killed}
-        dep = runlog.depths(par)
-        t_tree, tree = self.run.br_tree(self.now)
-        members = set((self.load or {}).get('member_ids', []))
-        echoed = self.load and 'up' in self.load['flows'] and self.load.get('spec', {}).get('echo', True)
-        for d in self.open_disruptions():
-            bad = set(d['down'])
-            routed = e2e = 0
-            for n in d['affected'] + d['marginal']:
-                if n in self.killed:
-                    continue
-                chain, x, ok = [], n, True
-                while x not in (0, None):
-                    if x in bad or x in chain:
-                        ok = False
-                        break
-                    chain.append(x)
-                    x = par.get(x)
-                ok = ok and x == 0 and dep.get(n) is not None
-                if n in d['marginal']:
-                    if ok:
-                        d['marginal_repaired_s'].setdefault(str(n), round(self.now - d['t_s'], 3))
-                    continue
-                if ok:
-                    routed += 1
-                    d['orphan_s'].setdefault(str(n), round(self.now - d['t_s'], 3))
-                ok_e2e = ok and n in tree and tree.get(n) not in bad
-                if ok_e2e and echoed and n in members:
-                    ok_e2e = any(t_tx >= d['t_s'] and (1, n, sq) in self.run.echo
-                                 for (f, src, sq), (t_tx, *_r) in self.run.tx.items() if f == 1 and src == n)
-                e2e += ok_e2e
-            d['routed'], d['e2e_ok'] = routed, e2e
-            changed = [n for n in d['affected'] + d['marginal'] if str(n) in d['parents_before']
-                       and par.get(n) != d['parents_before'][str(n)]]
-            if changed and d['detect_t_s'] is None:
-                d['detect_t_s'] = round(self.now - d['t_s'], 3)
-            if routed == len(d['affected']) and d['repair_t_s'] is None:
-                d['repair_t_s'] = round(self.now - d['t_s'], 3)
-            if e2e == len(d['affected']) and d['repair_e2e_t_s'] is None:
-                d['repair_e2e_t_s'] = round(self.now - d['t_s'], 3)
-            if d['repair_t_s'] is not None and d['repair_e2e_t_s'] is not None:
-                self.finalize(d)
+        return self.sa.track(refreshed)
 
     def ref_value(self, rel, metric, hop=None):
         ph = self.results.get(rel['phase'])
@@ -1066,7 +1051,7 @@ class Driver:
             if t_to - w < ctx.get('t_start', 0) - 1e-9:
                 return False, f'{c["metric"]}: window of {w} s not full yet'
             sets = {METRICS[c['metric']][2]}
-            if 'queues' in sets or 'mesh' in sets:
+            if self.needs_net(sets):
                 self.refresh(net=True)
             t_from = max(t_to - w, ctx.get('t_start', 0))
             if c.get('over') == 'worst_node' and c['metric'] == 'power.avg_ma':
@@ -1118,7 +1103,7 @@ class Driver:
     def wait(self, c, ref_t, timeout, ctx):
         """Poll until c holds or timeout: (met, detail)."""
         t_end = self.now + timeout
-        needs_net = bool(self.sets_for(c) & {'mesh', 'queues'})
+        needs_net = self.needs_net(self.sets_for(c))
         while True:
             if needs_net:
                 self.refresh(net=True, tree=True)
@@ -1147,12 +1132,20 @@ class Driver:
         if state is None:
             parts = [r for r in self.record['phases'] if r.get('step') == p['x_index']]
             state = 'not_met' if any(r.get('end', {}).get('met') is False for r in parts) else 'completed'
+            # with a stack that says so (late_start_not_met), a start
+            # condition that timed out (and the phase started anyway) also
+            # leaves the step not met
+            late = [r for r in parts if (r.get('start') or {}).get('timeout')]
+            if self.sa.late_start_not_met and late:
+                state = 'not_met'
+                us['reason'] = f'start condition not met within its timeout ({late[0]["start"].get("detail")})'
         us['state'] = state
         us['t_end_s'] = round(self.now, 6)
         if state == 'skipped':
             self.note(f'step {p["x_index"]} {p.get("x_step_name")} skipped: {rec.get("skip_reason")}')
         else:
-            self.note(f'step {p["x_index"]} {p.get("x_step_name")} ends ({state})')
+            self.note(f'step {p["x_index"]} {p.get("x_step_name")} ends ({state})'
+                      + (f': {us["reason"]}' if us.get('reason') else ''))
 
     def skip_phase(self, p, rec, reason):
         rec['skipped'] = True
@@ -1214,7 +1207,7 @@ class Driver:
             sets |= self.sets_for(p['repeat'].get('until'))
         elif isinstance(p.get('end'), dict):
             sets |= self.sets_for(p['end'])
-        if 'mesh' in sets or 'queues' in sets:
+        if self.needs_net(sets):
             self.refresh(net=True, tree=True)
         snap0 = self._snap(f'{p["name"]}:start')
         ctr0 = self.counters() if 'medium' in sets else None
@@ -1231,6 +1224,14 @@ class Driver:
                     self.skip_phase(p, rec, f'{a["do"]}: no node selected ({why})')
                     return
                 pre[j] = (nodes, why, dict(self.last_sel or {}))
+            elif a.get('nodes'):
+                # a stack's own action may select now too: none, the step is skipped
+                own = self.sa.pre_select(p, a)
+                if isinstance(own, str):
+                    self.skip_phase(p, rec, own)
+                    return
+                if own is not stacks.NotMine:
+                    pre[j] = own
         # The load first, then the actions: a failure happens under the load
         load = p.get('load', 'keep')
         if 'repeat' not in p and load != 'keep':
@@ -1246,21 +1247,22 @@ class Driver:
                 self.advance(t0 + end['after_s'])
                 rec['end'] = {'t_s': round(self.now, 6), 'met': True, 'detail': f'after {end["after_s"]} s'}
             else:
-                ctx = {'t_start': t0 + settle}
+                ctx = {'t_start': t0 + settle, 'phase': p['name']}
                 met, detail = self.wait(end, t0, end.get('max_s', 600), ctx)
                 rec['end'] = {'t_s': round(self.now, 6), 'met': met, 'detail': detail, 'timeout': not met,
                               'condition': end}
-            if 'mesh' in sets or 'queues' in sets:
+            if self.needs_net(sets):
                 self.refresh(net=True, tree=True)
             snap1 = self._snap(f'{p["name"]}:end')
             ctr1 = self.counters() if 'medium' in sets else None
             t_to = max(self.now - self.drain, t0 + settle) if (self.now - t0) > self.drain else self.now
-            m = self.window_metrics(t0 + settle, t_to, self.now, sets, ctr0, ctr1, snap0, snap1)
+            m = self.window_metrics(t0 + settle, t_to, self.now, sets, ctr0, ctr1, snap0, snap1, step=p['name'])
             rec['metrics'] = m
             rec['load'] = self.load and {k: v for k, v in self.load.items() if k not in ('spec', 'member_ids')}
             fl = ((m.get('flows') or {}).get(self.flow_of(None)) or {})
             self.results[p['name']] = {'metrics': m, 'flow': self.flow_of(None),
                                        'offered_pps': fl.get('offered_pps') or (self.load and self.load['rate_pps'])}
+            self.sa.phase_end(p, rec)
         self.note(f'phase {p["name"]} ends ({rec.get("end", {}).get("detail", "")})')
         self.end_step(p, rec)
         self.write_result('running')
@@ -1272,6 +1274,10 @@ class Driver:
         self.record['labels'] = self.labels
         self.record['step_off'] = {str(k): v for k, v in self.step_off.items()}
         self.record['off_intervals'] = {str(k): v for k, v in self.off.items()}
+        try:
+            self.sa.result(self.record)
+        except Exception as e:      # noqa: BLE001 (the result is written in every case)
+            self.record['stack_result_error'] = f'{type(e).__name__}: {e}'
         try:
             self.record['summary'] = summarize(self.record)
         except Exception as e:      # noqa: BLE001
@@ -1420,34 +1426,7 @@ class Driver:
 
     def finalize(self, d, at_end=False):
         """Close a disruption: its repair and what it cost."""
-        d['open'] = False
-        d['tracked_until_s'] = round(self.now, 3)
-        d['open_at_end'] = at_end
-        par = {n: p for n, p in self.run.parents(self.now).items() if n not in self.killed}
-        dep = runlog.depths(par)
-        d['depths_after'] = {str(k): v for k, v in dep.items() if v is not None}
-        t_end = d['t_s'] + d['repair_e2e_t_s'] if d.get('repair_e2e_t_s') is not None else self.now
-        nd_rep = runlog.net_delta(self.run, d['t_s'], t_end)
-        d['churn'] = {'parent_changes': self.parent_changes(d['t_s'], t_end),
-                      'rpl_better_parent_counter': sum(x['parent_changes'] for x in nd_rep.values()),
-                      'depth_changes': sum(1 for n in par if str(n) in d['parents_before'] and
-                                           (d['depths_before'].get(str(n)) != d['depths_after'].get(str(n)))),
-                      'control_messages': {k: sum(x.get('ctl_' + k, 0) for x in nd_rep.values())
-                                           for k in ('dis', 'dio', 'dao')}}
-        pm = runlog.packet_metrics(self.run, d['t_s'], t_end, self.now)
-        d['packets_during_repair'] = {f: {'sent': v['sent'], 'lost': round(v['sent'] * (1 - (v['pdr'] or 0)))}
-                                      for f, v in pm.items()}
-        aff = set(d['affected'])
-        sent = [k for k, v in self.run.tx.items() if k[1] in aff and d['t_s'] <= v[0] < t_end and v[4] >= 0]
-        lost = sum(1 for k in sent if not (self.run.echo.get(k) and self.run.echo[k][0] <= self.now))
-        d['packets_of_cut_off_routers'] = {'sent': len(sent), 'lost': lost}
-        d['nodes_affected'] = len(d['affected'])
-        d['orphan_time_s'] = runlog.stats(list(d['orphan_s'].values()))
-        d['repaired'] = d['repair_t_s'] is not None
-        d['repaired_e2e'] = d['repair_e2e_t_s'] is not None
-        self.note(f'disruption of {d["phase"]} ({d["do"]}) closed: route repair '
-                  f'{d["repair_t_s"]} s, end to end {d["repair_e2e_t_s"]} s'
-                  + (' (scenario ended first)' if at_end else ''))
+        return self.sa.finalize(d, at_end)
 
     def parent_changes(self, t_from, t_to):
         """Changes to a new parent seen in the NET1 samples (resolution: their
@@ -1527,6 +1506,7 @@ def _fmt(v, nd=1):
 def summarize(rec):
     """The outcome of a scenario in a few figures (report.json "scenario.summary")."""
     out = {'status': rec.get('status'), 'phases': []}
+    stack = stacks.get(rec.get('stack', stacks.DEFAULT))
     for ph in rec['phases']:
         row = {'name': ph['name'], 'start_s': ph.get('start', {}).get('t_s'), 'end_s': ph.get('end', {}).get('t_s'),
                'start_detail': ph.get('start', {}).get('detail'), 'start_timeout': ph.get('start', {}).get('timeout'),
@@ -1559,6 +1539,8 @@ def summarize(rec):
                                                          'packets_during_repair', 'packets_of_cut_off_routers',
                                                          'marginal_repaired_s')}
                                   for d in ph['disruptions']]
+        if stack is not None:
+            stack.summary(ph, m, row)       # the stack's own figures
         if (m.get('power') or {}).get('avg_ma') is not None:
             row['power_avg_ma'] = _fmt(m['power']['avg_ma'], 4)
         out['phases'].append(row)
@@ -1573,11 +1555,29 @@ def load_doc(path):
 
 
 def main(argv):
+    while len(argv) >= 2 and argv[0] == '--stacks':
+        stacks.add_dirs([argv[1]])
+        argv = argv[2:]
+    only = argv[2] if len(argv) > 2 and argv[0] == '--schema' and argv[1] == '--stack' else None
+    if only is not None:
+        stacks.only(only)   # the schema of one stack: no other plugin's items
+    stacks.registry()       # the stacks installed, their items in the schema tables
     if not argv or argv[0] in ('-h', '--help'):
         print(__doc__)
         return 0
     if argv[0] == '--schema':
+        if only is not None and only not in stacks.registry():
+            why = ''.join(f' ({r})' for n, r in stacks.REFUSED.items() if n == f'wssim_stack_{only}')
+            print(f'scenario.py: {not_installed(only)}{why}', file=sys.stderr)
+            return 2
         print(json.dumps(schema(), indent=1))
+        return 0
+    if argv[0] == '--catalog':
+        st = argv[2] if len(argv) > 2 and argv[1] == '--stack' else None
+        if st is not None and st not in catalog()['stacks']:
+            print(f'scenario.py: unknown stack {st} (known: {", ".join(catalog()["stacks"])})', file=sys.stderr)
+            return 2
+        print(json.dumps(catalog(st), indent=1, default=str))
         return 0
     if argv[0] == '--blocks':
         print(json.dumps({n: {'title': b['title'], 'description': b['doc'],
@@ -1590,7 +1590,11 @@ def main(argv):
         except (OSError, ValueError, IndexError) as e:
             print(json.dumps({'ok': False, 'errors': [{'path': '', 'message': f'cannot read the file: {e}'}]}))
             return 1
-        errs = check(doc)
+        topo = argv[3] if len(argv) > 3 and argv[2] == '--topology' else None
+        try:
+            errs = check(doc, topology_ids(topo) if topo else None)
+        except OSError as e:
+            errs = [{'path': '', 'message': f'cannot read the topology: {e}'}]
         if errs or argv[0] == '--check':
             print(json.dumps({'ok': not errs, 'errors': errs}, indent=1))
             return 1 if errs else 0

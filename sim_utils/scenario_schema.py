@@ -14,6 +14,8 @@ user wrote (a block's errors point at the block's own parameters).
 """
 import copy, math, re
 
+import stacks
+
 FORMAT = 'wssim-scenario 1'
 
 # --------------------------------------------------------------- vocabulary
@@ -162,7 +164,7 @@ CONDITION_KINDS = ['immediately', 'time', 'elapsed', 'formed', 'node_event', 're
 NODE_EVENTS = ['joined', 'parent_changed', 'parent_lost', 'restarted']
 DISRUPTIONS = ['kill', 'leave', 'cut_links', 'partition', 'degrade_links']
 ACTIONS = DISRUPTIONS + ['restart', 'interferer_add', 'interferer_remove', 'mark']
-SELECTS = ['id', 'ids', 'all', 'hop', 'br_children', 'ancestor', 'storey', 'area', 'step', 'label']
+SELECTS = ['id', 'ids', 'all', 'hop', 'br_children', 'ancestor', 'storey', 'area', 'step', 'label', 'deepest']
 PICKS = ['all', 'top', 'top_fraction', 'above', 'largest_subtree', 'most_children', 'random', 'fraction', 'first']
 RANKED_PICKS = ['top', 'top_fraction', 'above']
 OUTAGE_MODES = ['off', 'off_then_on', 'on']
@@ -209,13 +211,14 @@ SELECTOR = obj('Nodes', 'The nodes an action applies to, resolved from the topol
                'candidates, optionally ranked by a measured value, then picked', {
     'select': S('string', 'Candidates', 'The nodes considered: given by ID, every router, the routers at a hop count, '
                 'the border router\'s children, the router at a hop count on the path of a given node, by storey or '
-                'area (needs a positions file), or the nodes an earlier step switched off', enum=SELECTS,
+                'area (needs a positions file), the nodes an earlier step switched off, or the deepest nodes (the '
+                'highest hop count; with a count, the deepest first)', enum=SELECTS,
                 **{'x-hidden-values': ['label'],
                    'x-enum-titles': {'id': 'One node', 'ids': 'Several nodes', 'all': 'Every router',
                                      'hop': 'Routers at a hop count', 'br_children': 'Border router\'s children',
                                      'ancestor': 'Router on the path of a node', 'storey': 'Routers on a storey',
                                      'area': 'Routers in an area', 'step': 'Nodes switched off by an earlier step',
-                                     'label': 'Labelled nodes (older files)'}}),
+                                     'label': 'Labelled nodes (older files)', 'deepest': 'Deepest nodes'}}),
     'step': S('string', 'Step', 'The earlier step that switched the nodes off'),
     'id': S('integer', 'Node ID', 'For select id (0: the border router)', minimum=0, maximum=4095),
     'ids': S('array', 'Node IDs', 'For select ids', items={'type': 'integer', 'minimum': 0, 'maximum': 4095},
@@ -543,28 +546,32 @@ def _outage_name(p):
     return p.get('name') or ('node_outage_on' if p.get('mode') == 'on' else 'node_outage')
 
 
-def _outage_back(name, nodes, max_s):
+def _outage_back(name, nodes, max_s, sets=None):
     """A phase that switches back on the nodes of step `nodes` and ends when they are back."""
     sel = {'select': 'step', 'step': nodes}
-    return {'name': name, 'actions': [{'do': 'restart', 'nodes': sel}], 'measure': {'sets': ALL_SETS},
+    return {'name': name, 'actions': [{'do': 'restart', 'nodes': sel}], 'measure': {'sets': sets or ALL_SETS},
             'end': {'is': 'formed', 'milestone': 'ready', 'fraction': 1, 'nodes': sel, 'max_s': max_s}}
 
 
-def _node_outage(p):
+def _node_outage(p, sets=None, with_load=True):
+    """sets: the measurements (default ALL_SETS); with_load False: no load
+    (a stack's own version of the block, Stack.expand)."""
     name = _outage_name(p)
     mode = p.get('mode', 'off')
     max_s = p.get('max_s', 600)
+    sets = sets or ALL_SETS
+    load = _outage_load(p) if with_load else {}
     if mode == 'on':
-        return [dict(_outage_back(name, p['of_step'], max_s), **_outage_load(p))]
+        return [dict(_outage_back(name, p['of_step'], max_s, sets), **load)]
     end = {'is': 'repaired', 'e2e': p.get('e2e', True), 'max_s': max_s}
     if mode == 'off_then_on' and p.get('off_s'):
         end = {'is': 'all', 'of': [{'is': 'repaired', 'e2e': p.get('e2e', True)}, {'is': 'elapsed', 's': p['off_s']}],
                'max_s': max(max_s, p['off_s'])}
     off = dict({'name': name, 'actions': [{'do': 'kill', 'nodes': p.get('nodes', SEL_HOP1_WORST), 'label': name}],
-                'measure': {'sets': ALL_SETS}, 'end': end}, **_outage_load(p))
+                'measure': {'sets': sets}, 'end': end}, **load)
     if mode == 'off':
         return [off]
-    return [off, _outage_back(name + '_on', name, max_s)]
+    return [off, _outage_back(name + '_on', name, max_s, sets)]
 
 
 P = {   # parameters shared by the blocks
@@ -820,6 +827,457 @@ BLOCKS = {
 }
 
 
+# ------------------------------------------------------------------ stacks
+#
+# A scenario names its stack ("stack", default "wisun"): the steps,
+# actions, conditions, selectors and metrics it may use depend on it. The
+# stacks are sim_utils/stacks: Wi-SUN built in, the others plugins, whose
+# items extend() adds to the tables above. The validator refuses what the
+# stack lacks, with the reason; catalog() gives the vocabulary per stack to
+# the tools that write scenarios.
+
+_COND_WORDS = {}        # a stack's condition -> f(c, start): its words in the dry run
+_ACTION_WORDS = {}      # a stack's action -> f(a): its words in a phase title
+_BLOCK_TITLES = {}      # a stack's block -> f(p): the title of its phases
+_CORE = {}              # the core's own schema, before any plugin (freeze_core)
+
+
+def _insert_after(d, key, after, value):
+    """Insert key: value into the dict d right after the key `after` (at
+    the end when it is absent), in place."""
+    items = list(d.items())
+    i = next((j + 1 for j, (k, _) in enumerate(items) if k == after), len(items))
+    items.insert(i, (key, value))
+    d.clear()
+    d.update(items)
+
+
+_VOCAB_KINDS = ('blocks', 'block_params', 'actions', 'conditions', 'condition_fields', 'node_events', 'selects',
+                'picks', 'rank_by', 'metrics', 'sets', 'settings', 'phase_fields', 'top_level')
+
+
+def fragment_problem(st):
+    """Why a plugin's description or schema items cannot be installed (None:
+    they can). Its items must be new: a name that the core or another plugin
+    already has is refused, so that no plugin changes another stack's items."""
+    info = st.info if isinstance(st.info, dict) else {}
+    for k in ('title', 'description', 'node', 'root'):
+        if not isinstance(info.get(k), str) or not info[k]:
+            return f'its info has no "{k}"'
+    v = st.vocab
+    if not isinstance(v, dict) or any(k not in v for k in _VOCAB_KINDS):
+        return 'its vocabulary lacks ' + ', '.join(k for k in _VOCAB_KINDS if not isinstance(v, dict) or k not in v)
+    if not isinstance(v['block_params'], dict) or not all(isinstance(v[k], list) for k in _VOCAB_KINDS
+                                                          if k != 'block_params'):
+        return 'its vocabulary is not lists of names (block_params: a dict)'
+    f = st.fragment or {}
+    if not isinstance(f, dict):
+        return 'its fragment is not a dict'
+    known = {'metrics', 'metric_titles', 'sets', 'conditions', 'condition_props', 'condition_fields', 'actions',
+             'action_props', 'blocks', 'block_params'}
+    if set(f) - known:
+        return 'unknown fragment keys: ' + ', '.join(sorted(set(f) - known))
+    seen = set()
+
+    def new(kind, names, table):
+        for n in names:
+            if n in table or (kind, n) in seen:
+                return f'its {kind} "{n}" exists already'
+            seen.add((kind, n))
+        return None
+    for kind, names, table in (
+            ('metric', f.get('metrics', {}), METRICS), ('measurement', f.get('sets', {}), MEASURE_SETS),
+            ('condition', f.get('conditions', {}), CONDITION_KINDS),
+            ('condition field', [x[0] for x in f.get('condition_props', [])], COND_PROPS),
+            ('action', f.get('actions', {}), ACTIONS), ('action field', f.get('action_props', {}), ACTION['properties']),
+            ('block', f.get('blocks', {}), BLOCKS)):
+        why = new(kind, names, table)
+        if why:
+            return why
+    for k, m in f.get('metrics', {}).items():
+        if not (isinstance(m, tuple) and len(m) == 4):
+            return f'its metric "{k}" is not (unit, description, set, worse)'
+    for k, c in f.get('conditions', {}).items():
+        if not (isinstance(c, dict) and isinstance(c.get('info'), tuple) and len(c['info']) == 3):
+            return f'its condition "{k}" has no info (title, description, fields)'
+    for k, a in f.get('actions', {}).items():
+        if not (isinstance(a, dict) and isinstance(a.get('info'), tuple) and len(a['info']) == 4):
+            return f'its action "{k}" has no info (title, description, required, optional)'
+    for x in f.get('condition_props', []):
+        if not (isinstance(x, tuple) and len(x) == 3 and isinstance(x[1], dict)):
+            return 'its condition_props are not (field, schema, after)'
+    for k, b in f.get('blocks', {}).items():
+        if not (isinstance(b, dict) and all(x in b for x in ('title', 'doc', 'params', 'expand', 'map'))):
+            return f'its block "{k}" lacks title, doc, params, expand or map'
+    for b, params in f.get('block_params', {}).items():
+        if b not in BLOCKS:
+            return f'block_params for the unknown block "{b}"'
+        why = new(f'parameter of {b}', params, BLOCKS[b]['params'])
+        if why:
+            return why
+    for kind, extra in f.get('condition_fields', {}).items():
+        if kind not in _COND_INFO:
+            return f'condition_fields for the unknown condition "{kind}"'
+    return None
+
+
+def extend(st):
+    """Add a stack's own items (Stack.fragment) to the tables of the schema,
+    the catalog and the dry run. Called once per stack by stacks.registry().
+
+    fragment keys: metrics {name: (unit, description, set, worse)},
+    metric_titles {name: title}, sets {name: description}, conditions {kind:
+    {info: (title, description, catalog fields), text: added to the kind's
+    description, words: f(c, start)}}, condition_props [(field, schema, after
+    field)], condition_fields {core condition: [(catalog field, after
+    field)]}, actions {name: {info: (title, description, required, optional),
+    text: added to the action's description, rule: an if/then rule, words:
+    f(a)}}, action_props {field: schema}, blocks {name: block, its optional
+    phase_title: f(p)}, block_params {core block: {parameter: schema}}."""
+    f = st.fragment or {}
+    METRICS.update(f.get('metrics', {}))
+    METRIC_TITLES.update(f.get('metric_titles', {}))
+    MEASURE_SETS.update(f.get('sets', {}))
+    for k, c in f.get('conditions', {}).items():
+        CONDITION_KINDS.append(k)
+        _COND_INFO[k] = c['info']
+        if c.get('text'):
+            COND_PROPS['is']['description'] += '; ' + c['text']
+        if c.get('words'):
+            _COND_WORDS[k] = c['words']
+    for k, x, after in f.get('condition_props', []):
+        for d in (COND_PROPS, START['properties'], END['properties']):
+            _insert_after(d, k, after, x)
+    for kind, extra in f.get('condition_fields', {}).items():
+        fields = _COND_INFO[kind][2]
+        for k, after in extra:
+            fields.insert(fields.index(after) + 1 if after in fields else len(fields), k)
+    for k, a in f.get('actions', {}).items():
+        ACTIONS.append(k)
+        _ACTION_INFO[k] = a['info']
+        if a.get('text'):
+            ACTION['properties']['do']['description'] += '; ' + a['text']
+        if a.get('rule'):
+            ACTION['allOf'].append(a['rule'])
+        if a.get('words'):
+            _ACTION_WORDS[k] = a['words']
+    ACTION['properties'].update(f.get('action_props', {}))
+    for k, b in f.get('blocks', {}).items():
+        BLOCKS[k] = b
+        if b.get('phase_title'):
+            _BLOCK_TITLES[k] = b['phase_title']
+    for b, params in f.get('block_params', {}).items():
+        BLOCKS[b]['params'].update(params)
+    # what is derived from the tables
+    COND_PROPS['metric']['enum'] = sorted(METRICS)
+    REL['properties']['metric']['enum'] = sorted(METRICS) + ['capacity_pps']
+    sets = MEASURE['properties']['sets']
+    sets['description'] = 'Any of: ' + '; '.join(f'{k}: {v}' for k, v in MEASURE_SETS.items())
+    sets['items'] = {'type': 'string', 'enum': list(MEASURE_SETS)}
+
+
+def core_vocab():
+    """The vocabulary of the core's items (Wi-SUN's)."""
+    return {
+        'blocks': list(BLOCKS),
+        'block_params': {b: list(x['params']) for b, x in BLOCKS.items()},   # block -> the parameters offered
+        'actions': list(ACTIONS),
+        'conditions': list(CONDITION_KINDS),
+        'condition_fields': list(COND_PROPS),
+        'node_events': list(NODE_EVENTS),
+        'selects': list(SELECTS),
+        'picks': list(PICKS),
+        'rank_by': list(RANK_METRICS) + list(RANK_ALIASES),
+        'metrics': list(METRICS),
+        'sets': list(MEASURE_SETS),
+        'settings': list(SETTINGS['properties']),
+        'phase_fields': list(PHASE['properties']),
+        'top_level': schema_top_fields(),
+    }
+
+
+def freeze_core():
+    """Keep the core's own schema (before any plugin): a file without
+    "stack" is checked against it (legacy_schema)."""
+    sch = copy.deepcopy(schema())
+    sch['properties'].pop('stack', None)
+    _CORE['legacy'] = sch
+
+
+def not_installed(stack):
+    return f'The stack "{stack}" is not installed in this emulator ({stacks.ENV})'
+
+
+def _not_in(stack, kind, name):
+    """The message refusing an item of a kind that the stack lacks."""
+    reg = stacks.registry()
+    st = reg[stack]
+    what = {'blocks': 'The step', 'actions': 'The action', 'conditions': 'The condition',
+            'node_events': 'The event', 'selects': 'The selection', 'picks': 'The pick', 'rank_by': 'The ranking',
+            'metrics': 'The metric', 'sets': 'The measurement', 'settings': 'The setting',
+            'phase_fields': 'The field', 'top_level': 'The field', 'block_params': 'The parameter',
+            'condition_fields': 'The field'}[kind]
+    why = st.why(name, kind)
+    if why is None:
+        has = [o.info['title'] for o in reg.values() if o.id != stack and name in (o.vocab.get(kind) or [])]
+        why = f'it exists only for the {has[0]}' if has else 'it does not exist for this stack'
+    return f'{what} "{name}" is not available for the {st.info["title"]}: {why}'
+
+
+def _stack_checks(doc, errs):
+    """Refuse what the file's stack lacks (docs/SCENARIOS.md §13)."""
+    stack = doc.get('stack', stacks.DEFAULT)
+    reg = stacks.registry()
+    if stack not in reg:
+        return                                  # refused by check()
+    v = reg[stack].vocab
+
+    def bad(path, kind, name):
+        errs.append({'path': path, 'message': _not_in(stack, kind, name)})
+
+    def sel(s, path):
+        if not isinstance(s, dict):
+            return
+        # only known names: an unknown one is the schema's error
+        if s.get('select') in SELECTS and s['select'] not in v['selects']:
+            bad(path + '/select', 'selects', s['select'])
+        if s.get('pick') in PICKS and s['pick'] not in v['picks']:
+            bad(path + '/pick', 'picks', s['pick'])
+        if s.get('rank_by') in RANK_METRICS and s['rank_by'] not in v['rank_by']:
+            bad(path + '/rank_by', 'rank_by', s['rank_by'])
+
+    def cond(c, path):
+        if not isinstance(c, dict):
+            return
+        if c.get('is') in CONDITION_KINDS and c['is'] not in v['conditions']:
+            bad(path + '/is', 'conditions', c['is'])
+        if c.get('event') in NODE_EVENTS and c['event'] not in v['node_events']:
+            bad(path + '/event', 'node_events', c['event'])
+        if c.get('metric') in METRICS and c['metric'] not in v['metrics']:
+            bad(path + '/metric', 'metrics', c['metric'])
+        if v['condition_fields'] is not None:
+            for k in c:
+                if k not in v['condition_fields'] and k in COND_PROPS:
+                    bad(f'{path}/{k}', 'condition_fields', k)
+        if 'nodes' in c:
+            sel(c['nodes'], path + '/nodes')
+        for i, x in enumerate(c.get('of') or []):
+            cond(x, f'{path}/of/{i}')
+        rel = c.get('relative_to')
+        if isinstance(rel, dict) and rel.get('metric') in METRICS and rel['metric'] not in v['metrics']:
+            bad(path + '/relative_to/metric', 'metrics', rel['metric'])
+
+    for k in doc:
+        if k not in v['top_level'] and k in schema_top_fields():
+            bad('/' + k, 'top_level', k)
+    st = doc.get('settings')
+    if isinstance(st, dict):
+        for k in st:
+            if k not in v['settings'] and k in SETTINGS['properties']:
+                bad('/settings/' + k, 'settings', k)
+    for i, p in enumerate(doc.get('phases') or []):
+        if not isinstance(p, dict):
+            continue
+        path = f'/phases/{i}'
+        if 'use' in p:
+            use = p.get('use')
+            if use not in BLOCKS:
+                continue                        # the schema's error
+            if use not in v['blocks']:
+                bad(path + '/use', 'blocks', use)
+                continue
+            allowed = v['block_params'].get(use)
+            for k in p:
+                if allowed is not None and k not in allowed + ['use', 'name'] and k in BLOCKS[use]['params']:
+                    errs.append({'path': f'{path}/{k}', 'message': _not_in(stack, 'block_params', k)})
+            if 'nodes' in p:
+                sel(p['nodes'], path + '/nodes')
+            continue
+        for k in p:
+            if k not in v['phase_fields'] and k in PHASE['properties'] and not (k == 'load' and p[k] == 'keep'):
+                bad(f'{path}/{k}', 'phase_fields', k)
+        for j, x in enumerate(((p.get('measure') or {}).get('sets') or []) if isinstance(p.get('measure'), dict)
+                              else []):
+            if x in MEASURE_SETS and x not in v['sets']:
+                bad(f'{path}/measure/sets/{j}', 'sets', x)
+        for j, a in enumerate(p.get('actions') or []):
+            if not isinstance(a, dict):
+                continue
+            if a.get('do') is not None and a['do'] not in v['actions'] and a['do'] in ACTIONS:
+                bad(f'{path}/actions/{j}/do', 'actions', a['do'])
+            for o in reg.values():          # the fields a stack added, wherever they are
+                o.action_check(a, f'{path}/actions/{j}', errs)
+            for f in ('nodes', 'peers', 'a', 'b'):
+                if f in a:
+                    sel(a[f], f'{path}/actions/{j}/{f}')
+        for o in reg.values():
+            o.phase_check(p, path, errs)
+        for f in ('start', 'end'):
+            cond(p.get(f), f'{path}/{f}')
+        if isinstance(p.get('repeat'), dict):
+            cond(p['repeat'].get('until'), path + '/repeat/until')
+
+
+def schema_top_fields():
+    return ['format', 'stack', 'name', 'description', 'settings', 'report', 'phases', 'plots']
+
+
+# ----------------------------------------------------------------- catalog
+
+_ACTION_INFO = {    # title, description, fields (required first)
+    'kill': ('Switch off', 'Switch the nodes off (the program stopped, its radio off); with a duration, started '
+             'again afterwards as fresh instances (a power-up)', ['nodes'], ['for_s', 'label']),
+    'restart': ('Restart', 'Switch the nodes off and start them again at once (fresh instances); a node switched '
+                'off earlier is started again', ['nodes'], ['label']),
+    'leave': ('Leave the network', 'Interface down (a graceful leave); with a duration, up again afterwards',
+              ['nodes'], ['for_s', 'label']),
+    'cut_links': ('Cut links', 'Cut every link of the nodes (or only those to the peers), both directions; with a '
+                  'duration, restored afterwards', ['nodes'], ['peers', 'for_s', 'label']),
+    'partition': ('Split the network', 'Cut every link between group a and group b; with a duration, restored '
+                  'afterwards', ['a', 'b'], ['for_s']),
+    'degrade_links': ('Weaken links', 'Set every link of the nodes to the given level; with a duration, restored '
+                      'afterwards', ['nodes', 'rssi_dbm'], ['for_s', 'label']),
+    'interferer_add': ('Add an interferer', 'An external interferer on the central medium', ['spec'],
+                       ['name', 'for_s']),
+    'interferer_remove': ('Remove an interferer', 'Remove an interferer by name ("all": every one)', ['name'], []),
+    'mark': ('Mark', 'A note in the logs and the result', [], ['text']),
+}
+_COND_INFO = {      # title, description (a stack may reword it: Stack.text), fields
+    'immediately': ('At once', None, []),
+    'time': ('At a time', 'At a virtual time since the start of the run', ['t_s']),
+    'elapsed': ('After a delay', 'After a delay: from the previous step\'s end for a start, from the step\'s start '
+                'for an end', ['s']),
+    'formed': ('Network formed', 'The share of the routers (or the chosen nodes) are ready and in the border '
+               'router\'s routing table, with no parent change for the stable time',
+               ['fraction', 'stable_s', 'nodes', 'milestone']),
+    'node_event': ('Node event', 'Every chosen node joined, changed or lost its parent, or restarted',
+                   ['event', 'nodes', 'milestone']),
+    'repaired': ('Mesh repaired', 'Every router cut off by the last disruption has a route to the border router '
+                 'again; end to end: also in its routing table, with an echo when it takes part in an echoed flow',
+                 ['e2e']),
+    'metric': ('Measured value', 'A measured value over a trailing window compared with a threshold',
+               ['metric', 'op', 'value', 'relative_to', 'over', 'window_s', 'flow', 'per_hop', 'min_samples']),
+    'all': ('All of', 'Every condition of the list holds', ['of']),
+    'any': ('Any of', 'At least one condition of the list holds', ['of']),
+}
+_SELECT_FIELDS = {'id': ['id'], 'ids': ['ids'], 'all': [], 'hop': ['hop'], 'br_children': [],
+                  'ancestor': ['of', 'hop'], 'storey': ['storey'], 'area': ['box'], 'step': ['step'],
+                  'label': ['label'], 'deepest': []}
+_PICK_FIELDS = {'all': [], 'top': ['rank_by', 'count'], 'top_fraction': ['rank_by', 'fraction'],
+                'above': ['rank_by', 'value'], 'largest_subtree': ['count'], 'most_children': ['count'],
+                'random': ['count'], 'fraction': ['fraction'], 'first': ['count']}
+def _plain(x):
+    """A field's schema for the catalog: selectors and references named, not expanded."""
+    if not isinstance(x, dict):
+        return x
+    if x is SELECTOR or x.get('$ref') == '#/$defs/selector':
+        out = {'type': 'selector', 'title': x.get('title', SELECTOR['title']),
+               'description': x.get('description', SELECTOR['description'])}
+        if 'x-default' in x:
+            out['x-default'] = x['x-default']
+        return out
+    if x is REL:
+        return {'type': 'relative', 'title': REL['title'], 'description': REL['description']}
+    if x.get('$ref') == '#/$defs/condition':
+        return {'type': 'condition', 'description': x.get('description', '')}
+    out = {}
+    for k, v in x.items():
+        if k in ('allOf', 'properties', 'additionalProperties', 'required'):
+            continue
+        out[k] = _plain(v) if isinstance(v, dict) else v
+    return out
+
+
+def catalog(stack=None):
+    """The vocabulary of every stack (or one), for the tools that write
+    scenarios (scenario.py --catalog): blocks with their parameters,
+    actions, conditions, node events, selectors, picks, rankings, metrics,
+    measurement sets, settings, and the fields of a hand-written phase."""
+    reg = stacks.registry()
+    out = {'format': 'wssim-scenario-catalog 1', 'default_stack': stacks.DEFAULT, 'stacks': {}}
+    for s in ([stack] if stack else list(reg)):
+        st = reg[s]
+        v = st.vocab
+        text = st.text
+
+        def title(px, key):
+            t = st.title(key, None)
+            if t is not None:
+                px['title'] = t
+        c = {'title': st.info['title'], 'description': st.info['description'],
+             'node': st.info['node'], 'root': st.info['root']}
+        blocks = {}
+        for name in v['blocks']:
+            b = BLOCKS[name]
+            allowed = v['block_params'].get(name)
+            params = {}
+            for k, x in b['params'].items():
+                if allowed is not None and k not in allowed:
+                    continue
+                px = _plain(x)
+                px['description'] = text((name, k), px.get('description', ''))
+                title(px, (name, k))
+                params[k] = px
+            blocks[name] = {'title': b['title'], 'description': text(('block', name), b['doc']),
+                            'parameters': params, 'required': b.get('required', []),
+                            'hidden': bool(b.get('legacy')), 'legacy': b.get('legacy'),
+                            'name_default': b.get('name_default', {'value': name, 'text': 'the block\'s name'})}
+            if name == 'node_outage':
+                blocks[name]['conditional_required'] = {'mode=on': ['of_step']}
+        c['blocks'] = blocks
+        props = ACTION['properties']
+        c['actions'] = {a: {'title': _ACTION_INFO[a][0], 'description': _ACTION_INFO[a][1],
+                            'required': _ACTION_INFO[a][2],
+                            'fields': {f: _plain(props[f]) for f in _ACTION_INFO[a][2] + _ACTION_INFO[a][3]}}
+                        for a in v['actions']}
+        cf = v['condition_fields']
+        c['conditions'] = {}
+        for k in v['conditions']:
+            ctitle, desc, fields = _COND_INFO[k]
+            fields = [f for f in fields if cf is None or f in cf]
+            flds = {}
+            for f in fields:
+                px = _plain(COND_PROPS[f])
+                if f == 'metric':                 # the stack's own metrics only
+                    px['enum'] = [m for m in px['enum'] if m in v['metrics']]
+                d = text(('cond', f), None)
+                if d is not None:
+                    px['description'] = d
+                title(px, ('cond', f))
+                flds[f] = px
+            c['conditions'][k] = {'title': ctitle, 'description': text(('condition', k), desc), 'fields': flds}
+        c['node_events'] = {e: st.title(('event', e), {'joined': 'Joined', 'parent_changed': 'Changed parent',
+                                                      'parent_lost': 'Lost its parent',
+                                                      'restarted': 'Restarted by the scenario'}[e])
+                            for e in v['node_events']}
+        titles = SELECTOR['properties']['select']['x-enum-titles']
+        sp = SELECTOR['properties']
+        c['selectors'] = {k: {'title': st.title(('select', k), titles.get(k, k)),
+                              'hidden': k == 'label',
+                              'fields': {f: _plain(sp[f]) for f in _SELECT_FIELDS[k]}} for k in v['selects']}
+        pt = sp['pick']['x-enum-titles']
+        c['picks'] = {k: {'title': pt.get(k, k), 'fields': _PICK_FIELDS[k],
+                          'ranked': k in RANKED_PICKS} for k in v['picks']}
+        c['rank_by'] = {k: {'unit': RANK_METRICS[k][0], 'title': RANK_METRICS[k][1][:1].upper() + RANK_METRICS[k][1][1:],
+                            'description': RANK_METRICS[k][2]} for k in v['rank_by'] if k in RANK_METRICS}
+        c['metrics'] = {m: {'unit': METRICS[m][0], 'title': METRIC_TITLES.get(m, m),
+                            'description': text(('metric', m), METRICS[m][1]), 'set': METRICS[m][2],
+                            'worse': METRICS[m][3], 'per_node': PER_NODE.get(m)} for m in v['metrics']}
+        c['measure_sets'] = {x: text(('set', x), MEASURE_SETS[x]) for x in v['sets']}
+        defaults = st.defaults
+        c['settings'] = {}
+        for k in v['settings']:
+            px = _plain(SETTINGS['properties'][k])
+            px['description'] = text(('settings', k), px.get('description', ''))
+            if k in defaults:
+                px['default'] = defaults[k]
+            c['settings'][k] = px
+        c['phase_fields'] = v['phase_fields']
+        c['top_level'] = v['top_level']
+        out['stacks'][s] = c
+    return out
+
+
 def block_schema():
     alts = []
     for name, b in BLOCKS.items():
@@ -880,6 +1338,14 @@ def _refs(x, top=True):
     return x
 
 
+def legacy_schema():
+    """The schema of a file without "stack": as before stacks existed, so
+    that every message is the same (no "stack" field, and no item of a
+    stack plugin)."""
+    stacks.registry()
+    return _CORE['legacy']
+
+
 def schema():
     sch = {
         '$schema': 'https://json-schema.org/draft/2020-12/schema',
@@ -890,6 +1356,10 @@ def schema():
         'required': ['format', 'phases'],
         'properties': {
             'format': S('string', 'Format', 'Always "wssim-scenario 1"', const=FORMAT),
+            'stack': S('string', 'Stack', 'The protocol stack the run\'s nodes run: it sets the steps, conditions, '
+                       'selectors and metrics available (scenario.py --catalog)', enum=list(stacks.registry()),
+                       default=stacks.DEFAULT,
+                       **{'x-enum-titles': {k: v.info['title'] for k, v in stacks.registry().items()}}),
             'name': S('string', 'Name', 'Short name of the scenario'),
             'description': S('string', 'Description', 'What it measures'),
             'settings': SETTINGS,
@@ -923,8 +1393,9 @@ class Validator:
     additionalProperties, $ref, allOf, anyOf, oneOf, not, if/then; a
     composite rule that fails gives its "x-message"."""
 
-    def __init__(self, root):
+    def __init__(self, root, blocks=None):
         self.root = root
+        self.blocks = blocks or list(BLOCKS)    # the known blocks named in an error
 
     def resolve(self, s):
         while '$ref' in s:
@@ -950,7 +1421,7 @@ class Validator:
                 use = a.get('properties', {}).get('use', {}).get('enum')
                 if ('use' in v and use == [v['use']]) or ('use' not in v and use is None):
                     return self.run(v, a, path, errs)
-            errs.append({'path': path + '/use', 'message': f'unknown block "{v["use"]}" (known: {", ".join(BLOCKS)})'})
+            errs.append({'path': path + '/use', 'message': f'unknown block "{v["use"]}" (known: {", ".join(self.blocks)})'})
             return
         t = s.get('type')
         types = {'object': dict, 'array': list, 'string': str, 'boolean': bool}
@@ -1014,15 +1485,30 @@ class Validator:
             errs.append({'path': path, 'message': s.get('x-message', 'not a valid combination of fields')})
 
 
+def stack_of(doc):
+    """The stack of a scenario document (default: Wi-SUN; a stack that is not
+    installed: Wi-SUN too, check() refuses the file)."""
+    s = doc.get('stack', stacks.DEFAULT) if isinstance(doc, dict) else stacks.DEFAULT
+    return s if s in stacks.registry() else stacks.DEFAULT
+
+
+def expand_block(use, p, stack=stacks.DEFAULT):
+    """The phases of a block entry, for the stack (its own version of a shared block: Stack.expand)."""
+    st = stacks.get(stack)
+    out = st.expand(use, p) if st is not None else None
+    return BLOCKS[use]['expand'](p) if out is None else out
+
+
 def expand(doc):
     """The phases, blocks expanded. Each phase gets x_index (its entry in the
     file: the user's step), x_step_name (the step's name) and, from a block,
     x_block and x_part (its rank in the block)."""
     out = []
+    stack = stack_of(doc)
     for i, p in enumerate(doc.get('phases', []) if isinstance(doc, dict) else []):
         if isinstance(p, dict) and p.get('use') in BLOCKS:
             try:
-                qs = BLOCKS[p['use']]['expand'](p)
+                qs = expand_block(p['use'], p, stack)
             except (KeyError, TypeError, ValueError):
                 continue
             for k, q in enumerate(qs):
@@ -1295,7 +1781,7 @@ def _map_block_errors(doc, errs):
             continue
         i, part, rest = int(m.group(1)), int(m.group(2)), (m.group(3) or '').lstrip('/')
         use = doc['phases'][i].get('use')
-        parts = len(BLOCKS[use]['expand'](doc['phases'][i]))
+        parts = len(expand_block(use, doc['phases'][i], stack_of(doc)))
         param = None
         mp = BLOCKS[use]['map']
         for k, v in (mp(doc['phases'][i]) if callable(mp) else mp).items():
@@ -1309,13 +1795,36 @@ def _map_block_errors(doc, errs):
     return out
 
 
-def check(doc):
-    """Every error of a scenario document (schema and meaning), as {path, message}."""
+def topology_ids(path):
+    """The node IDs of a topology file (wssimserver -g lines: "a,b[:dBm]", "a-b[:dBm]")."""
+    ids = set()
+    for line in open(path):
+        line = line.split('#')[0].strip()
+        if line.startswith('-g'):
+            line = line[2:].strip()
+        m = re.match(r'(\d+)\s*([,-])\s*(\d+)', line)
+        if m:
+            a, b = int(m.group(1)), int(m.group(3))
+            ids |= set(range(a, b + 1)) if m.group(2) == '-' else {a, b}
+    return ids
+
+
+def check(doc, topology=None):
+    """Every error of a scenario document (schema and meaning), as {path, message}.
+    topology: the run's node IDs, when known (selections outside it are refused)."""
     if not isinstance(doc, dict):
         return [{'path': '', 'message': 'a scenario is a JSON object'}]
-    sch = schema()
+    if isinstance(doc.get('stack'), str) and doc['stack'] not in stacks.registry():
+        # a stack of a plugin that is not installed: nothing else can be checked
+        return [{'path': '/stack', 'message': not_installed(doc['stack'])}]
+    # A file without "stack" is checked as before stacks existed (the same
+    # messages): the schema without any stack plugin's items
+    legacy = 'stack' not in doc
+    sch = legacy_schema() if legacy else schema()
     errs = []
-    Validator(sch).run(doc, sch, '', errs)
+    stack = stack_of(doc)
+    st = stacks.get(stack)
+    Validator(sch, [b for b in BLOCKS if b in st.vocab['blocks']]).run(doc, sch, '', errs)
     sem = []
     try:
         _semantic(doc, sem)
@@ -1329,6 +1838,12 @@ def check(doc):
         _step_checks(doc, errs)
     except (TypeError, AttributeError, KeyError, ValueError):
         pass
+    if not legacy:
+        try:
+            _stack_checks(doc, errs)
+            st.checks(doc, errs, topology)
+        except (TypeError, AttributeError, KeyError, ValueError):
+            pass
     seen, out = set(), []
     for e in errs:
         key = (e['path'], e['message'])
@@ -1365,9 +1880,13 @@ def _sel_words(sel):
              'ancestor': f'the hop-{sel.get("hop")} router on the path of node {sel.get("of")}',
              'storey': f'the routers on storey {sel.get("storey")}', 'area': 'the routers in the given area',
              'step': f'the nodes switched off in step "{sel.get("step")}"',
-             'label': f'the nodes labelled "{sel.get("label")}"'}.get(k, 'the nodes')
+             'label': f'the nodes labelled "{sel.get("label")}"', 'deepest': 'the deepest routers'}.get(k, 'the nodes')
     pick = sel.get('pick', 'top' if 'rank_by' in sel else 'all')
     n = sel.get('count', 1)
+    if k == 'deepest' and pick in ('first', 'random'):
+        n = sel.get('count', 1)
+        return ('the deepest router' if n == 1 else f'the {n} deepest routers') + \
+            (', drawn at random among equals' if pick == 'random' else '')
     if pick == 'all':
         return 'every router' if k == 'all' else among
     rb = RANK_ALIASES.get(sel.get('rank_by'), sel.get('rank_by'))
@@ -1427,6 +1946,8 @@ def cond_words(c, start=True):
         return f'when {_sel_words(c.get("nodes"))} {ev}'
     if k == 'repaired':
         return 'when the mesh is repaired' + (' end to end' if c.get('e2e') else '')
+    if k in _COND_WORDS:
+        return _COND_WORDS[k](c, start)
     if k == 'metric':
         m = c.get('metric')
         unit = METRICS.get(m, ('',))[0]
@@ -1473,8 +1994,12 @@ def phase_title(p):
             acts.append('split the network in two')
         elif do == 'mark':
             acts.append('write a mark in the logs')
+        elif do in _ACTION_WORDS:
+            acts.append(_ACTION_WORDS[do](a))
     if b == 'formed':
         return 'Wait for the network to form'
+    if b in _BLOCK_TITLES:
+        return _BLOCK_TITLES[b](p)
     if b == 'probe' or (b in ('capacity', 'capacity_check') and 'repeat' not in p):
         return 'Light-load baseline: RTT, one-way delay and delivery ratio per hop count'
     if 'repeat' in p:
@@ -1510,13 +2035,14 @@ def step_title(p):
 
 DRY_MARGIN_S = 60
 
-
 def dry(doc):
     """The expanded phases and an upper bound of the virtual duration
     (docs/SCENARIOS.md §10): per phase its step, title, start and end in plain
     words, its cap and its latest end; per step its phases; the total."""
     st = doc.get('settings', {})
     total, rows, steps = 0.0, [], []
+    stack = stacks.get(stack_of(doc))
+    words = stack.words
     for k, p in enumerate(expand(doc)):
         start = p.get('start')
         wait = 0.0
@@ -1537,10 +2063,13 @@ def dry(doc):
             e = p.get('end', {'after_s': 60})
             body = e['after_s'] if 'after_s' in e else e.get('max_s', 600)
             end_words = cond_words(e, False) + ('' if 'after_s' in e else f', or after {body:g} s at most')
+            own = stack.end_words(p, body)
+            if own is not None:
+                end_words = own
         total += wait + body
-        rows.append({'index': k, 'name': p['name'], 'title': phase_title(p), 'step': p['x_index'],
+        rows.append({'index': k, 'name': p['name'], 'title': words(phase_title(p)), 'step': p['x_index'],
                      'step_name': p.get('x_step_name'), 'block': p.get('x_block'), 'part': p.get('x_part', 0),
-                     'parts': p.get('x_parts', 1), 'start': cond_words(start, True), 'end': end_words,
+                     'parts': p.get('x_parts', 1), 'start': words(cond_words(start, True)), 'end': words(end_words),
                      'wait_max_s': wait, 'run_max_s': body, 'cap_s': wait + body, 't_max_s': total,
                      'entry': p['x_index'], 'phase': {q: v for q, v in p.items() if not q.startswith('x_')}})
         if not steps or steps[-1]['step'] != p['x_index']:
@@ -1549,5 +2078,6 @@ def dry(doc):
         steps[-1]['phases'].append(k)
         steps[-1]['cap_s'] += wait + body
         steps[-1]['t_max_s'] = total
+    stack.step_titles(steps, rows, doc)
     return {'ok': True, 'steps': steps, 'phases': rows, 'virtual_s_max': total,
             'run_s': int(math.ceil(total + DRY_MARGIN_S))}

@@ -11,9 +11,12 @@ SCENARIO=sim_utils/scenarios/capacity_interference.json POWER=examples/power/efr
   sim_utils/vtime/run.sh build-vt $(pwd) runs/sc     # no duration: the scenario's own bound (§10); it ends the run
 python3 sim_utils/scenario.py --check  FILE    # errors as JSON {path, message}
 python3 sim_utils/scenario.py --dry    FILE    # expanded phases, upper bound of the virtual duration
-python3 sim_utils/scenario.py --schema         # JSON Schema (titles, descriptions, units, defaults, enums)
+python3 sim_utils/scenario.py --schema [--stack S]   # JSON Schema (titles, descriptions, units, defaults, enums); with --stack, a file of stack S
 python3 sim_utils/scenario.py --blocks         # the building blocks and their parameters
+python3 sim_utils/scenario.py --catalog [--stack S]   # the vocabulary per stack (§13)
 ```
+
+**Stacks** (§13): a file says `"stack": "<id>"` for a stack plugin installed in the driver (`WSSIM_STACKS`); without the field it is a Wi-SUN scenario, unchanged. The validator refuses what the stack lacks, `--catalog` gives each stack's steps, actions, conditions, selectors and metrics, and the selector `deepest` serves every stack.
 
 ## Changes on emu-probe (contract for the controller)
 
@@ -69,13 +72,15 @@ Pieces:
 | Vocabulary, schema, blocks, validator, dry check | `sim_utils/scenario_schema.py` |
 | Driver, command line | `sim_utils/scenario.py` |
 | Examples | `sim_utils/scenarios/*.json` |
-| Tests | `sim_utils/vtime/test_report.py` (validator), `sim_utils/vtime/test_scenario.sh` (live: every action, then the failure cases) |
+| Stacks: plugin interface and registry, Wi-SUN, radio-interface clients' log reader (§13) | `sim_utils/stacks/`, `sim_utils/stacks/wisun.py`, `sim_utils/mop_log.py` |
+| Tests | `sim_utils/vtime/test_report.py` (validator), `sim_utils/vtime/test_scenario.sh` (live: every action, then the failure cases), `sim_utils/vtime/test_stacks.py` (validator and catalog without a plugin, the plugin interface with the echo test stack `sim_utils/vtime/test_stack/`) |
 
 ## 2. File
 
 ```json
 {
   "format": "wssim-scenario 1",
+  "stack": "wisun",
   "name": "Per-hop RTT, capacity, interference, recovery",
   "description": "...",
   "settings": {"poll_s": 5, "drain_s": 10, "load": {...}},
@@ -85,7 +90,7 @@ Pieces:
 }
 ```
 
-Only `format` and `phases` are required. Each entry of `phases` is a **step** of the user's plan (a block or a hand-written phase); its `name` (for a block, default the block's) is how later steps refer to it. `report.window_s` (10 s) is the length of a row of the report's time series: the driver samples every node's counters, the medium's counters and the power at that period (requests that are not charged in the power ledger), and `report.py` makes one row per window ([TRAFFIC_AND_REPORT.md](TRAFFIC_AND_REPORT.md) §5.6). `plots` are graphs of those series (§9.1). The JSON Schema (`--schema`, committed as `docs/scenario.schema.json`) carries every rule a form needs: per field a title, a one-line description, its unit (`x-unit`), its default and, for closed vocabularies, its enumeration; where the default depends on the network or on other fields, an `x-default` object with the rule in words (`text`) and, when a form can compute it, its parts: `value` (a constant that applies only in a given case), `rule` `per_router` (`interval_s`, `max_pps`: one packet per router every `interval_s`, at most `max_pps`), `times_baseline` (`factor` × the rate of the phase named by `field`), `setting` (the scenario setting named `setting`), `by_kind` (`map`: the condition kind's default) or `worse_than` (`up` for the metrics in `up_metrics`, else `down`); mutually exclusive fields as `oneOf`/`not` (`rate_pps`, `interval_s` and `rate_of`; `after_s` or a condition; `value` or `relative_to`; `end` or `repeat`), the fields each kind requires as `if`/`then` (a `metric` condition needs `metric`, a `node_event` needs `event` and `nodes`, `kill` needs `nodes`, ...), each composite rule with a plain-words `x-message`, and the metrics' units and directions (`x-metrics`). Fields starting with `x_` are ignored (free for an editor's own data).
+Only `format` and `phases` are required; `stack` defaults to `wisun` (§13). Each entry of `phases` is a **step** of the user's plan (a block or a hand-written phase); its `name` (for a block, default the block's) is how later steps refer to it. `report.window_s` (10 s) is the length of a row of the report's time series: the driver samples every node's counters, the medium's counters and the power at that period (requests that are not charged in the power ledger), and `report.py` makes one row per window ([TRAFFIC_AND_REPORT.md](TRAFFIC_AND_REPORT.md) §5.6). `plots` are graphs of those series (§9.1). The JSON Schema (`--schema`, committed as `docs/scenario.schema.json`) carries every rule a form needs: per field a title, a one-line description, its unit (`x-unit`), its default and, for closed vocabularies, its enumeration; where the default depends on the network or on other fields, an `x-default` object with the rule in words (`text`) and, when a form can compute it, its parts: `value` (a constant that applies only in a given case), `rule` `per_router` (`interval_s`, `max_pps`: one packet per router every `interval_s`, at most `max_pps`), `times_baseline` (`factor` × the rate of the phase named by `field`), `setting` (the scenario setting named `setting`), `by_kind` (`map`: the condition kind's default) or `worse_than` (`up` for the metrics in `up_metrics`, else `down`); mutually exclusive fields as `oneOf`/`not` (`rate_pps`, `interval_s` and `rate_of`; `after_s` or a condition; `value` or `relative_to`; `end` or `repeat`), the fields each kind requires as `if`/`then` (a `metric` condition needs `metric`, a `node_event` needs `event` and `nodes`, `kill` needs `nodes`, ...), each composite rule with a plain-words `x-message`, and the metrics' units and directions (`x-metrics`). Fields starting with `x_` are ignored (free for an editor's own data).
 
 | Settings | Default | Meaning |
 | --- | --- | --- |
@@ -205,7 +210,7 @@ Resolved from the live topology when the action runs: the driver asks every rout
 | `all` | | Every running router |
 | `hop`, `br_children` | `hop` | The routers at that depth (`br_children`: 1) |
 | `ancestor` | `of`, `hop` | The node at that depth on the path of node `of` |
-| `storey`, `area` | `storey`, `box` [x0, y0, x1, y1] (m) | By position (`--positions`: the FLOOR column, else Z / 3.5 m) |
+| `storey`, `area` | `storey`, `box` [x0, y0, x1, y1] (m) | By position (`--positions`, else the run's `display/positions.txt` when a building is given for display only: the FLOOR column, else Z / 3.5 m) |
 | `step` | `step` | The nodes an earlier step switched off (`kill`, `leave`, the "Switch nodes off" block) |
 | `label` | `label` | Legacy (hidden in the builder): the nodes an earlier action labelled |
 
@@ -387,3 +392,95 @@ The resolution of the repair times is the poll period, 5 s. The runs: `SCENARIO=
 - `degrade_links` restores a link only when `topology.txt` gives its level; with positions, use `cut_links`.
 - Medium settings other than interferers cannot be changed during a run.
 - The driver and the conductor talk over a local socket; a run whose driver stops ends at once and fails (§1).
+
+## 13. Stacks and plugins
+
+A scenario names the protocol stack of the run's nodes in the top-level field **`stack`**: `wisun` (the default: every file without the field is a Wi-SUN scenario and behaves exactly as before) or the ID of a **stack plugin** installed in the driver. The stack sets what the file may use (its steps, actions, conditions, selectors, metrics and settings), their words, and how the driver reads and commands the nodes. Wi-SUN is built in and goes through the same interface as a plugin; no other stack is part of the emulator. `run.sh` passes nothing new: the driver reads the field, and the plugins come from the environment.
+
+### 13.1 Installing a plugin
+
+A plugin is a module `wssim_stack_<id>.py` (or a package `wssim_stack_<id>/`) in a directory listed in the environment variable **`WSSIM_STACKS`** (directories separated by `:`), or given to `scenario.py` with **`--stacks DIR`** (repeatable, before the command). No other directory is searched: without them, Wi-SUN alone is installed. The module defines `API` (the interface version it was written for, today 1) and `STACK`, an instance of `stacks.Stack` whose `id` is `<id>`; its directory is added to the module search path, so it may import its own modules. A plugin of another API, without its `STACK` or with an ID already installed is not loaded, with one line on the standard error: *scenario driver: stack plugin wssim_stack_old (DIR) not loaded: written for the plugin interface 0, this driver has 1*. The plugins are standard-library Python, as the driver.
+
+A file whose `stack` is not installed is refused at `/stack`, and nothing else is checked: *The stack "X" is not installed in this emulator (WSSIM_STACKS)*.
+
+### 13.2 Vocabulary per stack
+
+Wi-SUN's vocabulary is the core's: every block, action, condition, selector, ranking, measurement, metric and setting of §2–§9. A plugin declares its own vocabulary (the core items it supports, and its own), the settings whose default differs (`parent_min_dbm`, for example), and adds its own items to the schema: `--schema` then contains them, `--catalog` lists them for its stack only. A file of one stack that uses an item of another is refused at its place, with the reason: the plugin's own reason when it gives one (for example *The step "probe" is not available for the echo test stack: the echo test stack has hand-written phases only*), else *it exists only for the …* with the stack that has it (*The action "ping" is not available for the Wi-SUN stack (Nanostack): it exists only for the echo test stack*). The answers for Wi-SUN files are unchanged.
+
+The selector **`deepest`** is valid for every stack that lists it: the nodes of the highest hop count (Wi-SUN; a plugin may call the depth otherwise, for example a rank). With `pick: "all"` (the default) every node of the deepest level; with `pick: "first"` or `"random"` and a `count`, the `count` deepest nodes, from the deepest level down (lowest IDs, or drawn from the seed, among equals of the last level needed). The nodes come deepest first (an order a stack's own action may follow); the action records each with its depth (`chosen: [{node, value: <hop count>}]`, `rank_by: "depth"`) and words it so, for example *the deepest nodes, deepest first: 24 (hop count 4), 3 (hop count 3), 38 (hop count 3)*.
+
+### 13.3 Catalog
+
+`scenario.py --catalog [--stack S]` prints the vocabulary of every installed stack (or of one) as JSON, for the tools that write scenarios (the controller's "Add a step"):
+
+```json
+{"format": "wssim-scenario-catalog 1", "default_stack": "wisun",
+ "stacks": {"wisun": {
+   "title": "Wi-SUN stack (Nanostack)", "description": "...", "node": "router", "root": "border router",
+   "blocks": {"formed": {"title": "Network formation", "description": "...", "required": [], "hidden": false,
+                         "parameters": {"fraction": {"type": "number", "title": "Share of routers", "default": 1},
+                                        "stable_s": {...}, "timeout_s": {...}}}, ...},
+   "actions": {"kill": {"title": "Switch off", "description": "...", "required": ["nodes"],
+                        "fields": {"nodes": {"type": "selector", ...}, "for_s": {...}, "label": {...}}}, ...},
+   "conditions": {"formed": {"title": "Network formed", "description": "...", "fields": {...}}, ...},
+   "node_events": {"joined": "Joined", ...},
+   "selectors": {"deepest": {"title": "Deepest nodes", "fields": {}}, ...},
+   "picks": {"first": {"title": "Lowest IDs", "fields": ["count"], "ranked": false}, ...},
+   "rank_by": {...}, "metrics": {"pdr": {"unit": "ratio", "title": "...", "set": "traffic", ...}, ...},
+   "measure_sets": {...}, "settings": {"parent_min_dbm": {..., "default": -80}, ...},
+   "phase_fields": ["name", "start", "actions", "load", "measure", "end", "repeat"], "top_level": [...]}}}
+```
+
+Field schemas are those of `--schema` (`type`, `title`, `description`, `x-unit`, `default`, `x-default`, `enum`, `x-enum-titles`, bounds); a selector is `{"type": "selector"}`, a reference to an earlier phase `{"type": "relative"}`; the `metric` field of the condition `metric` lists the stack's own metrics only (the schema lists those of every installed stack). Titles and descriptions are the stack's own words (a plugin may reword the shared ones: `Stack.text`, `Stack.title`). A shared step keeps its name in every stack (`formed` "Network formation", `node_outage` "Switch nodes off"). Without a plugin, `--catalog` lists Wi-SUN alone and `--schema` prints `docs/scenario.schema.json`. `--schema --stack S` prints the schema of a file of stack S: the core's items and S's own, without another plugin's (Wi-SUN: `docs/scenario.schema.json` whatever the plugins installed); a stack that is not installed is refused (exit 2). An editor that shows one stack's forms reads it there.
+
+### 13.4 The plugin interface (API 1)
+
+`sim_utils/stacks/__init__.py` defines it; every member has a default, so a stack implements only what it needs.
+
+**`Stack`** (the static description: schema, catalog, validation, dry run):
+
+| Member | What it gives |
+| --- | --- |
+| `id`, `info` | the stack's ID, and its `title`, `description`, `node` and `root` words |
+| `vocab` | per kind (`blocks`, `block_params`, `actions`, `conditions`, `condition_fields`, `node_events`, `selects`, `picks`, `rank_by`, `metrics`, `sets`, `settings`, `phase_fields`, `top_level`) the names the stack supports |
+| `fragment` | its own items, added to the schema tables (`scenario_schema.extend`): `metrics`, `metric_titles`, `sets`, `conditions` (with the text added to the description of `is` and their words in the dry run), `condition_props` (a field inserted after a given one), `condition_fields` (a field added to a core condition's catalog entry), `actions` (with their row of the catalog, their if/then rule and their words), `action_props`, `blocks` (with an optional phase title), `block_params` (a parameter added to a core block) |
+| `defaults` | settings whose default differs for the stack |
+| `why(name, kind)` | why the stack lacks an item (None: the generic reason) |
+| `text(key, default)`, `title(key, default)` | its words in the catalog |
+| `words(text)`, `end_words(p, body)`, `step_titles(steps, rows, doc)` | its words in the dry run |
+| `expand(use, p)` | its own expansion of a shared block (None: the block's) |
+| `checks(doc, errs, topology)` | extra checks of a file of the stack |
+| `action_check(a, path, errs)`, `phase_check(p, path, errs)` | checks of the fields and actions it added, in a file of any stack |
+| `summary(ph, m, row)` | its figures in a phase's row of the result's summary |
+| `adapter(driver)` | the run's adapter |
+
+**`Adapter`** (one per run; `self.d` is the driver): the hooks where the stacks differ.
+
+| Hook | When the driver calls it |
+| --- | --- |
+| `init()` | at the start (it may replace the driver's reader `d.run`, e.g. by a `mop_log.MopRun`) |
+| `refresh(net, tree)`, `poll()` | fresh lines from the nodes now; a series sample |
+| `ack_filter(bad)` | the command refusals that are errors |
+| `topology()`, `nodes_word`, `depth_word`, `select_why(kind, sel, why)` | parents, depths and children of the running nodes; the words of a selection |
+| `pre_select(p, a)`, `action(a, rec, nodes, why, out)` | the stack's own actions (a selection made before the step's load; the action itself) |
+| `disruption_start(d, a, nodes)` | its additions to a new disruption |
+| `node_off(n)`, `node_on(n)`, `restart_cmdline(n, cmdline)` | a node switched off, started again; the command line of a fresh instance |
+| `window_metrics(..., step)`, `metric_value(m, name, top, sub)`, `net_sets`, `cond_sets(c)` | the metrics of a window (the core's sets come from `d.base_metrics`), the value of its own metrics, the sets that need fresh lines |
+| `condition(kind, c, ref_t, ctx)`, `cond_formed(c, ctx)`, `cond_event(c, ref_t, ctx)`, `repaired_detail(d, ok, n, c)` | its own conditions; the shared ones |
+| `track(refreshed)`, `finalize(d, at_end)` | the poll of the open disruptions; the close of one |
+| `late_start_not_met` | a start condition that timed out leaves its step `not_met` (Wi-SUN: `completed`) |
+| `phase_end(p, rec)`, `result(record)` | its additions to a phase's record and to the result |
+
+A hook that is not the stack's item answers `stacks.NotMine`, and the driver goes on. `record["stack"]` is written for a plugin's run only (absent for Wi-SUN, as before). `sim_utils/mop_log.py` reads the logs of radio-interface clients (`if<i>.log`, `if<i>.r<k>.log`: instances, `MOP1` reports, `CTL1` answers); a plugin's reader subclasses it for its own lines.
+
+### 13.5 Wi-SUN
+
+`sim_utils/stacks/wisun.py`: the vocabulary of the core, and the adapter that reads the `NET1` lines and the border router's table (`sim_utils/runlog.py`), asks for them with `stats` and `tree`, and excludes or includes a switched-off node in the load. It is loaded first, always.
+
+### 13.6 The public test stack
+
+`sim_utils/vtime/test_stack/wssim_stack_echo.py` (the "echo test stack"), built on the reference client `radio_if/ref_client.py` (`--if-version 3 --mop-period-ms …`): one action, `ping` (the chosen nodes are sent the command `report`; a field `repeat_s` pings once more), and one condition, `answered` (every node the step pinged answered its last ping with `CTL1 ok`). It is loaded only when a test points `WSSIM_STACKS` to its directory, never by default. `sim_utils/vtime/test_stacks.py <scratch dir> [<build>]` checks with it the discovery (`WSSIM_STACKS`, `--stacks`), the schema merge, the refusal reasons, a plugin of another API refused, and with a build a live run of three clients driven through the plugin (about 2 s).
+
+### 13.7 Validator
+
+A file without `stack` is checked as before stacks existed, with or without plugins: the same messages as before for every invalid Wi-SUN file (the core's schema, without any plugin's items; `test_stacks.py` compares the answers with those recorded from the earlier validator, `validator_main.json`). The only addition it sees is the selector `deepest`. With an explicit `stack`, the per-stack checks above give their reasons, and the plugin's own checks run.

@@ -16,6 +16,18 @@
    "description": "Always \"wssim-scenario 1\"",
    "const": "wssim-scenario 1"
   },
+  "stack": {
+   "type": "string",
+   "title": "Stack",
+   "description": "The protocol stack the run's nodes run: it sets the steps, conditions, selectors and metrics available (scenario.py --catalog)",
+   "enum": [
+    "wisun"
+   ],
+   "default": "wisun",
+   "x-enum-titles": {
+    "wisun": "Wi-SUN stack (Nanostack)"
+   }
+  },
   "name": {
    "type": "string",
    "title": "Name",
@@ -3024,7 +3036,7 @@
     "select": {
      "type": "string",
      "title": "Candidates",
-     "description": "The nodes considered: given by ID, every router, the routers at a hop count, the border router's children, the router at a hop count on the path of a given node, by storey or area (needs a positions file), or the nodes an earlier step switched off",
+     "description": "The nodes considered: given by ID, every router, the routers at a hop count, the border router's children, the router at a hop count on the path of a given node, by storey or area (needs a positions file), the nodes an earlier step switched off, or the deepest nodes (the highest hop count; with a count, the deepest first)",
      "enum": [
       "id",
       "ids",
@@ -3035,7 +3047,8 @@
       "storey",
       "area",
       "step",
-      "label"
+      "label",
+      "deepest"
      ],
      "x-hidden-values": [
       "label"
@@ -3050,7 +3063,8 @@
       "storey": "Routers on a storey",
       "area": "Routers in an area",
       "step": "Nodes switched off by an earlier step",
-      "label": "Labelled nodes (older files)"
+      "label": "Labelled nodes (older files)",
+      "deepest": "Deepest nodes"
      }
     },
     "step": {

@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""The Wi-SUN stack (Nanostack border router and routers): built in, and
+implemented through the same interface as a stack plugin (stacks/__init__.py).
+
+Its vocabulary is the core's (scenario_schema: every block, action,
+condition, selector and metric that is not a plugin's). Its adapter reads
+the NET1 lines and the border router's table (sim_utils/runlog.py), asked
+for with the commands "stats" and "tree", and sets the application load of
+the routers. Standard library only.
+"""
+import runlog
+import stacks
+
+
+class WisunAdapter(stacks.Adapter):
+    nodes_word = 'nodes'
+    depth_word = 'hop count'
+    net_sets = ('mesh', 'queues')
+
+    def ack_filter(self, bad):
+        # a radio-interface client in a Wi-SUN run does not know the Wi-SUN
+        # commands: its refusal is not an error
+        d = self.d
+        if not d.run.if_nodes:
+            return bad
+        return [(nid, why) for nid, why in bad if not (nid in d.run.if_nodes and why.startswith('unknown command'))]
+
+    def refresh(self, net=True, tree=False):
+        """The nodes' NET1 lines (and the border router's table)."""
+        d = self.d
+        if net:
+            d.node('all', 'stats', ask=True)
+        if tree:
+            d.node('0', 'tree', ask=True)
+        d.run_until(d.now)
+        if d.open_disruptions():
+            d.track(refreshed=True)
+
+    def poll(self):
+        self.d.node('all', 'stats', ask=True)
+
+    def topology(self):
+        """Parents (from fresh NET1 lines), depths, children of the running routers."""
+        d = self.d
+        self.refresh(net=True, tree=True)
+        par = {n: p for n, p in d.run.parents(d.now).items() if n not in d.killed}
+        return par, runlog.depths(par), runlog.children(par)
+
+    def node_off(self, n):
+        # no more packets to or from it (down streams, p2p peers)
+        self.d.node('all', f'load exclude {n}')
+
+    def node_on(self, n):
+        self.d.node('all', f'load include {n}')
+
+    def cond_formed(self, c, ctx):
+        d = self.d
+        ms = c.get('milestone', 'ready')
+        if c.get('nodes'):
+            nodes = d.select(c['nodes'])[0]
+        else:
+            nodes = [n for n in d.run.routers() if n not in d.killed]
+        # Joined: the milestone in the node's current instance, and the node in
+        # the border router's routing table now (its DAO accepted)
+        t_tree, tree = d.run.br_tree(d.now)
+        done = [n for n in nodes if n in d.run.nodes and ms in d.run.nodes[n].ms and n in tree]
+        frac = len(done) / len(nodes) if nodes else 0
+        ok = frac >= c.get('fraction', 1) - 1e-9
+        detail = f'{len(done)}/{len(nodes)} routers {ms} and in the border router\'s table'
+        stable = c.get('stable_s', 0)
+        if ok and stable:
+            par = d.run.parents(d.now)
+            hist = ctx.setdefault('parents_hist', [])
+            hist.append((d.now, par))
+            last_change = ctx.get('last_change', d.now if len(hist) == 1 else None)
+            if len(hist) >= 2 and hist[-2][1] != par:
+                last_change = d.now
+            if last_change is None:
+                last_change = hist[0][0]
+            ctx['last_change'] = last_change
+            ok = d.now - last_change >= stable - 1e-9
+            detail += f', parents unchanged for {d.now - last_change:.0f} s'
+        return ok, detail
+
+    def cond_event(self, c, ref_t, ctx):
+        d = self.d
+        nodes = ctx.get('event_nodes')
+        if nodes is None:
+            nodes = ctx['event_nodes'] = d.select(c['nodes'])[0]
+        ev = c['event']
+        hit = []
+        for n in nodes:
+            node = d.run.nodes.get(n)
+            if not node:
+                continue
+            if ev == 'joined':
+                if any(t >= ref_t for inst, k, t in node.ms_history if k == c.get('milestone', 'operational')):
+                    hit.append(n)
+            elif ev == 'restarted':
+                if any(t >= ref_t - 1e-9 for t in d.restart_times.get(n, [])):
+                    hit.append(n)
+            else:
+                first = d.run.last_net(n, ref_t)
+                last = d.run.last_net(n, d.now)
+                p0 = first.get('rpl', {}).get('parent') if first else None
+                p1 = last.get('rpl', {}).get('parent') if last else None
+                if ev == 'parent_changed' and last and p1 != p0 and last['t'] > ref_t:
+                    hit.append(n)
+                if ev == 'parent_lost' and last and p1 is None and last['t'] > ref_t:
+                    hit.append(n)
+        return bool(nodes) and len(hit) == len(nodes), f'{ev}: {len(hit)}/{len(nodes)} nodes'
+
+    def repaired_detail(self, d, ok, n, c):
+        return (f'{n}/{n} cut-off routers have a route again' + (' end to end' if c.get('e2e') else '')
+                if ok else f'{d.get("routed", 0)}/{n} cut-off routers have a route again'
+                + (f', {d.get("e2e_ok", 0)}/{n} end to end' if c.get('e2e') else ''))
+
+    def track(self, refreshed=False):
+        """One poll of every open disruption: detection, routes, end-to-end
+        repair; a disruption closes when both repairs are seen."""
+        dr = self.d
+        if not refreshed:
+            dr.node('all', 'stats', ask=True)
+            dr.node('0', 'tree', ask=True)
+            dr.run_until(dr.now)
+        dr.last_track = dr.now
+        par = {n: p for n, p in dr.run.parents(dr.now).items() if n not in dr.killed}
+        dep = runlog.depths(par)
+        t_tree, tree = dr.run.br_tree(dr.now)
+        members = set((dr.load or {}).get('member_ids', []))
+        echoed = dr.load and 'up' in dr.load['flows'] and dr.load.get('spec', {}).get('echo', True)
+        for d in dr.open_disruptions():
+            bad = set(d['down'])
+            routed = e2e = 0
+            for n in d['affected'] + d['marginal']:
+                if n in dr.killed:
+                    continue
+                chain, x, ok = [], n, True
+                while x not in (0, None):
+                    if x in bad or x in chain:
+                        ok = False
+                        break
+                    chain.append(x)
+                    x = par.get(x)
+                ok = ok and x == 0 and dep.get(n) is not None
+                if n in d['marginal']:
+                    if ok:
+                        d['marginal_repaired_s'].setdefault(str(n), round(dr.now - d['t_s'], 3))
+                    continue
+                if ok:
+                    routed += 1
+                    d['orphan_s'].setdefault(str(n), round(dr.now - d['t_s'], 3))
+                ok_e2e = ok and n in tree and tree.get(n) not in bad
+                if ok_e2e and echoed and n in members:
+                    ok_e2e = any(t_tx >= d['t_s'] and (1, n, sq) in dr.run.echo
+                                 for (f, src, sq), (t_tx, *_r) in dr.run.tx.items() if f == 1 and src == n)
+                e2e += ok_e2e
+            d['routed'], d['e2e_ok'] = routed, e2e
+            changed = [n for n in d['affected'] + d['marginal'] if str(n) in d['parents_before']
+                       and par.get(n) != d['parents_before'][str(n)]]
+            if changed and d['detect_t_s'] is None:
+                d['detect_t_s'] = round(dr.now - d['t_s'], 3)
+            if routed == len(d['affected']) and d['repair_t_s'] is None:
+                d['repair_t_s'] = round(dr.now - d['t_s'], 3)
+            if e2e == len(d['affected']) and d['repair_e2e_t_s'] is None:
+                d['repair_e2e_t_s'] = round(dr.now - d['t_s'], 3)
+            if d['repair_t_s'] is not None and d['repair_e2e_t_s'] is not None:
+                dr.finalize(d)
+
+    def finalize(self, d, at_end=False):
+        """Close a disruption: its repair and what it cost."""
+        dr = self.d
+        d['open'] = False
+        d['tracked_until_s'] = round(dr.now, 3)
+        d['open_at_end'] = at_end
+        par = {n: p for n, p in dr.run.parents(dr.now).items() if n not in dr.killed}
+        dep = runlog.depths(par)
+        d['depths_after'] = {str(k): v for k, v in dep.items() if v is not None}
+        t_end = d['t_s'] + d['repair_e2e_t_s'] if d.get('repair_e2e_t_s') is not None else dr.now
+        nd_rep = runlog.net_delta(dr.run, d['t_s'], t_end)
+        d['churn'] = {'parent_changes': dr.parent_changes(d['t_s'], t_end),
+                      'rpl_better_parent_counter': sum(x['parent_changes'] for x in nd_rep.values()),
+                      'depth_changes': sum(1 for n in par if str(n) in d['parents_before'] and
+                                           (d['depths_before'].get(str(n)) != d['depths_after'].get(str(n)))),
+                      'control_messages': {k: sum(x.get('ctl_' + k, 0) for x in nd_rep.values())
+                                           for k in ('dis', 'dio', 'dao')}}
+        pm = runlog.packet_metrics(dr.run, d['t_s'], t_end, dr.now)
+        d['packets_during_repair'] = {f: {'sent': v['sent'], 'lost': round(v['sent'] * (1 - (v['pdr'] or 0)))}
+                                      for f, v in pm.items()}
+        aff = set(d['affected'])
+        sent = [k for k, v in dr.run.tx.items() if k[1] in aff and d['t_s'] <= v[0] < t_end and v[4] >= 0]
+        lost = sum(1 for k in sent if not (dr.run.echo.get(k) and dr.run.echo[k][0] <= dr.now))
+        d['packets_of_cut_off_routers'] = {'sent': len(sent), 'lost': lost}
+        d['nodes_affected'] = len(d['affected'])
+        d['orphan_time_s'] = runlog.stats(list(d['orphan_s'].values()))
+        d['repaired'] = d['repair_t_s'] is not None
+        d['repaired_e2e'] = d['repair_e2e_t_s'] is not None
+        dr.note(f'disruption of {d["phase"]} ({d["do"]}) closed: route repair '
+                f'{d["repair_t_s"]} s, end to end {d["repair_e2e_t_s"]} s'
+                + (' (scenario ended first)' if at_end else ''))
+
+
+class WisunStack(stacks.Stack):
+    id = 'wisun'
+    info = {'title': 'Wi-SUN stack (Nanostack)',
+            'description': 'Nanostack border router and routers: an application load with echoes (RTT, delivery '
+                           'per hop count), RPL routing, the border router\'s routing table',
+            'node': 'router', 'root': 'border router'}
+    vocab = None            # the core's items (stacks.registry())
+
+    def adapter(self, driver):
+        return WisunAdapter(driver)
+
+
+STACK = WisunStack()

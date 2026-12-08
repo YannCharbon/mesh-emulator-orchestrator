@@ -1,0 +1,254 @@
+{
+ "comment": "Invalid Wi-SUN files (no \"stack\") and the errors the validator of main (481ac8f, before stacks) gave: test_stacks.py checks the same answers; unknown names given as neutral words (nosuch, extra_s), whose answers main gives the same way",
+ "cases": {
+  "action_field": {
+   "doc": {
+    "format": "wssim-scenario 1",
+    "phases": [
+     {
+      "name": "a",
+      "actions": [
+       {
+        "do": "kill",
+        "nodes": {
+         "select": "all"
+        },
+        "extra_s": 1
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    {
+     "path": "/phases/0/actions/0/extra_s",
+     "message": "unknown field (known: do, nodes, peers, a, b, for_s, rssi_dbm, spec, name, label, text)"
+    }
+   ]
+  },
+  "bad_do": {
+   "doc": {
+    "format": "wssim-scenario 1",
+    "phases": [
+     {
+      "name": "a",
+      "actions": [
+       {
+        "do": "nosuch",
+        "nodes": {
+         "select": "all"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    {
+     "path": "/phases/0/actions/0/do",
+     "message": "must be one of: kill, leave, cut_links, partition, degrade_links, restart, interferer_add, interferer_remove, mark"
+    }
+   ]
+  },
+  "bad_event": {
+   "doc": {
+    "format": "wssim-scenario 1",
+    "phases": [
+     {
+      "name": "a",
+      "end": {
+       "is": "node_event",
+       "event": "zz",
+       "nodes": {
+        "select": "all"
+       }
+      }
+     }
+    ]
+   },
+   "errors": [
+    {
+     "path": "/phases/0/end/event",
+     "message": "must be one of: joined, parent_changed, parent_lost, restarted"
+    }
+   ]
+  },
+  "bad_is": {
+   "doc": {
+    "format": "wssim-scenario 1",
+    "phases": [
+     {
+      "name": "a",
+      "end": {
+       "is": "nosuch",
+       "max_s": 3
+      }
+     }
+    ]
+   },
+   "errors": [
+    {
+     "path": "/phases/0/end/is",
+     "message": "must be one of: immediately, time, elapsed, formed, node_event, repaired, metric, all, any"
+    }
+   ]
+  },
+  "bad_metric": {
+   "doc": {
+    "format": "wssim-scenario 1",
+    "phases": [
+     {
+      "name": "a",
+      "end": {
+       "is": "metric",
+       "metric": "nosuch.metric",
+       "value": 1
+      }
+     }
+    ]
+   },
+   "errors": [
+    {
+     "path": "/phases/0/end/metric",
+     "message": "must be one of: delivered_pps, latency.max_ms, latency.mean_ms, latency.p95_ms, loss, mac.cca_fail_rate, mac.give_up, mac.retries, mac.retries_per_frame, medium.airtime_s_per_s, medium.collision_share, medium.collisions, medium.frames_per_s, medium.loss_share, mesh.joined_fraction, mesh.max_hops, mesh.orphans, mesh.parent_changes, offered_pps, pdr, power.avg_ma, queue.drops, queue.mean_max, queue.now_max, rtt.max_ms, rtt.mean_ms, rtt.min_ms, rtt.p50_ms, rtt.p95_ms"
+    }
+   ]
+  },
+  "bad_pick": {
+   "doc": {
+    "format": "wssim-scenario 1",
+    "phases": [
+     {
+      "name": "a",
+      "actions": [
+       {
+        "do": "kill",
+        "nodes": {
+         "select": "all",
+         "pick": "zz",
+         "rank_by": "qq"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    {
+     "path": "/phases/0/actions/0/nodes/pick",
+     "message": "must be one of: all, top, top_fraction, above, largest_subtree, most_children, random, fraction, first"
+    },
+    {
+     "path": "/phases/0/actions/0/nodes/rank_by",
+     "message": "must be one of: queue.mean, queue.max, rtt.mean_ms, rtt.max_ms, mac.retries_per_frame, mac.retries, medium.collisions, loss, subtree, children, mac.collisions"
+    },
+    {
+     "path": "/phases/0/actions/0/nodes/pick",
+     "message": "A ranking goes with picking the highest (a number or a share) or those at or above a threshold"
+    }
+   ]
+  },
+  "bad_set": {
+   "doc": {
+    "format": "wssim-scenario 1",
+    "phases": [
+     {
+      "name": "a",
+      "measure": {
+       "sets": [
+        "nosuch",
+        "x"
+       ]
+      }
+     }
+    ]
+   },
+   "errors": [
+    {
+     "path": "/phases/0/measure/sets/0",
+     "message": "must be one of: traffic, queues, mesh, power, medium"
+    },
+    {
+     "path": "/phases/0/measure/sets/1",
+     "message": "must be one of: traffic, queues, mesh, power, medium"
+    }
+   ]
+  },
+  "many": {
+   "doc": {
+    "format": "wssim-scenario 1",
+    "settings": {
+     "poll_s": 0
+    },
+    "phases": [
+     {
+      "use": "probe",
+      "rate_pps": -1
+     },
+     {
+      "use": "node_outage",
+      "mode": "on"
+     },
+     {
+      "name": "b",
+      "load": {
+       "rate_pps": 1,
+       "interval_s": 2
+      }
+     }
+    ]
+   },
+   "errors": [
+    {
+     "path": "/settings/poll_s",
+     "message": "must be at least 0.5 s"
+    },
+    {
+     "path": "/phases/0/rate_pps",
+     "message": "must be more than 0 packets/s"
+    },
+    {
+     "path": "/phases/1",
+     "message": "Choose the earlier step whose nodes are switched back on"
+    },
+    {
+     "path": "/phases/2/load",
+     "message": "Give one of rate, interval and relative rate"
+    }
+   ]
+  },
+  "unknown_block": {
+   "doc": {
+    "format": "wssim-scenario 1",
+    "phases": [
+     {
+      "use": "nosuch"
+     }
+    ]
+   },
+   "errors": [
+    {
+     "path": "/phases/0/use",
+     "message": "unknown block \"nosuch\" (known: formed, probe, capacity, interference, recovery, node_outage, node_failure, node_restart, capacity_check)"
+    }
+   ]
+  },
+  "unknown_top": {
+   "doc": {
+    "format": "wssim-scenario 1",
+    "stackx": 1,
+    "phases": [
+     {
+      "use": "formed"
+     }
+    ]
+   },
+   "errors": [
+    {
+     "path": "/stackx",
+     "message": "unknown field (known: format, name, description, settings, report, phases, plots)"
+    }
+   ]
+  }
+ }
+}

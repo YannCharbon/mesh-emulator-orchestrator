@@ -25,7 +25,7 @@ MILESTONES = [   # as sim_utils/migration/analyze.py
 ]
 FLOW_NAMES = {1: 'up', 2: 'down', 3: 'mcast', 4: 'p2p'}
 FLOW_IDS = {v: k for k, v in FLOW_NAMES.items()}
-LOG_RE = re.compile(r'^(?:br(?:\.r(\d+))?|node(\d+)(?:\.r(\d+))?|if(\d+))\.log$')
+LOG_RE = re.compile(r'^(?:br(?:\.r(\d+))?|node(\d+)(?:\.r(\d+))?|if(\d+)(?:\.r(\d+))?)\.log$')
 
 
 def mac_id(mac):
@@ -88,6 +88,7 @@ class Run:
         self.echo = {}              # (flow, src, seq) -> (t_rx, t_peer_rx, hops_back)
         self.lines_read = 0
         self._cur_nid = None
+        self.if_nodes = set()       # clients of the radio interface (if<i>.log)
 
     def node(self, nid):
         n = self.nodes.get(nid)
@@ -104,7 +105,8 @@ class Run:
         # instance order: node3.log before node3.r1.log
         def key(f):
             m = LOG_RE.match(f)
-            return (not f.startswith('br'), int(m.group(2) or m.group(4) or 0), int(m.group(1) or m.group(3) or 0))
+            return (not f.startswith('br'), int(m.group(2) or m.group(4) or 0),
+                    int(m.group(1) or m.group(3) or m.group(5) or 0))
         return sorted(self.tails, key=key)
 
     def update(self):
@@ -114,7 +116,10 @@ class Run:
             if f.startswith('br'):
                 nid, inst = 0, int(m.group(1) or 0)
             elif m.group(4) is not None:
-                nid, inst = int(m.group(4)), 0
+                # a client of the radio interface (a stack plugin reads its
+                # lines, sim_utils/mop_log.py); kept for its answers
+                nid, inst = int(m.group(4)), int(m.group(5) or 0)
+                self.if_nodes.add(nid)
             else:
                 nid, inst = int(m.group(2)), int(m.group(3) or 0)
             self._read(f, nid, inst)
