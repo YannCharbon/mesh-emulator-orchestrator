@@ -757,6 +757,57 @@ def control_run(name, asks, c_node=False):
         return d, ans, f.read()
 
 
+def test_kill_power():
+    """A client switched off by the driver (kill) while its radio listens is
+    charged, until a new instance starts, at the profile's deep sleep
+    (0.0070 mA in efr32fg25-lfn.ini), not at the light sleep its last wake
+    chose with the radio on (2.145 mA)."""
+    d = os.path.join(ARGS.logdir, "kill_power")
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    sock, ctl = sock_path("kill_power"), sock_path("kill_power.ctl")
+    snap = os.path.join(d, "snap.jsonl")
+    cmd = [ARGS.bin, "--vtime=2", MEDIUM_PRESET, "--vtime-end=10", f"--vtime-control={ctl}", f"--power={PROFILE}",
+           f"--power-out={os.path.join(d, 'power.json')}", "-g", "1-2:-70", sock]
+    lf = open(os.path.join(d, "server.log"), "w")
+    srv = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, env=dict(os.environ, WSSIM_SEED="3"))
+    for _ in range(500):
+        if os.path.exists(sock) or srv.poll() is not None:
+            break
+        time.sleep(0.01)
+    procs = []
+    for nid, extra in ((1, ["--window-ms", "900"]), (2, [])):
+        out = open(os.path.join(d, f"node{nid}.log"), "w")
+        procs.append((subprocess.Popen([sys.executable, CLIENT, "--if-version", "3", *extra, "--sock", sock,
+                                        "--id", str(nid)], stdout=out, stderr=subprocess.STDOUT), out))
+    try:
+        drv = Driver(ctl)
+        ans = [drv.cmd("run_until 1500000"), drv.cmd("kill 1"), drv.cmd("run_until 2000000"),
+               drv.cmd(f"power snap {snap} a"), drv.cmd("run_until 4000000"), drv.cmd(f"power snap {snap} b"),
+               drv.cmd("quit")]
+        srv.wait(30)
+    finally:
+        if srv.poll() is None:
+            srv.kill()
+            srv.wait()
+        for p, out in procs:
+            try:
+                p.wait(10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+            out.close()
+        lf.close()
+    check(ans[1] == "ok" and ans[-1] == "bye", f"answers {ans}")
+    with open(snap) as f:
+        a, b = [json.loads(x) for x in f]
+    q = lambda s, nid: next(x[1] for x in s["nodes"] if x[0] == nid)
+    ma = (q(b, 1) - q(a, 1)) / 1e3 / ((b["t_us"] - a["t_us"]) / 1e6)
+    check(abs(ma - 0.0070) < 1e-4, f"node 1 switched off while listening: charged {ma * 1e3:.2f} uA (deep sleep 7.0 uA)")
+    ma2 = (q(b, 2) - q(a, 2)) / 1e3 / ((b["t_us"] - a["t_us"]) / 1e6)
+    check(ma2 > 0.01, f"node 2 running: {ma2 * 1e3:.1f} uA")
+    print(f"     node 1 off: {ma * 1e3:.2f} uA; node 2 running: {ma2 * 1e3:.1f} uA")
+
+
 def _lines(d, name):
     with open(os.path.join(d, name)) as f:
         return [ln.split() for ln in f]

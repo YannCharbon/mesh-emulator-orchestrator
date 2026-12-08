@@ -2447,8 +2447,10 @@ static int ctl_command(struct ctxt *ctxt, char *line, struct nsim_welcome *welco
                 return 0;
             }
             vt_kill(n);
+            // Charged in deep sleep with its radio off while it is off
+            // (any node: a Nanostack program or a client)
             if (pwr_enabled())
-                pwr_node_off(n, vt_now);
+                pwr_node_unpowered(n, vt_now);
             ctl_answer("ok");
             return 0;
         }

@@ -41,6 +41,7 @@ void pwr_finish(uint64_t t_end_us, uint64_t seed);
 // charge so far, one JSON line appended to f:
 // {"tag":..,"t_us":..,"nodes":[[id,charge_uc,mcu_uc,listen_uc,receive_uc,tx_uc,other_uc],...]}
 void pwr_node_off(int node, uint64_t t);
+void pwr_node_unpowered(int node, uint64_t t);   // a node switched off: radio off, deep sleep until it starts again
 void pwr_snapshot(FILE *f, const char *tag, uint64_t t);
 // The node's CCA duration in µs (its profile's cca_us, for its --power-mode
 // or the common value), rounded; 0 without power recording. Sent in a radio

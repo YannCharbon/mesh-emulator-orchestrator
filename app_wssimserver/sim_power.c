@@ -1215,6 +1215,22 @@ void pwr_node_off(int node, uint64_t t)
         pwr_radio(node, t, &r);
 }
 
+// A node switched off by the scenario (a Nanostack program or a client of
+// the radio interface): its radio off, and its MCU, until a new instance
+// starts, in deep sleep (the profile's floor) rather than in the sleep
+// depth its last wake chose (a wake with the radio on chooses light sleep,
+// which on an SoC profile can stand for the whole chip with the radio
+// running: milliamps)
+void pwr_node_unpowered(int node, uint64_t t)
+{
+    struct pwr_node *n = pwr.nodes[node];
+
+    if (!n)
+        return;
+    pwr_node_off(node, t);
+    n->depth = MCU_DEEP;
+}
+
 void pwr_snapshot(FILE *f, const char *tag, uint64_t t)
 {
     FILE *log = pwr.log;
