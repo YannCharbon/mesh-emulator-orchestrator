@@ -517,7 +517,7 @@ def test_hello_refused():
     """Hellos the server refuses: an unknown interface version, unknown flags,
     the interface without virtual time, and with the legacy medium."""
     srv, sock, log, lf = raw_server("hello", 1)
-    check(refused(sock, 3, 3), "interface version 3 accepted")
+    check(refused(sock, 3, 4), "interface version 4 accepted")
     check(refused(sock, 3, 0), "interface version 0 accepted")
     check(refused(sock, 3 | 0x80, 1), "unknown flag accepted")
     check(refused(sock, 2, 1), "interface without virtual time accepted")
@@ -631,6 +631,179 @@ def test_sniff_version():
         out = f.read()
     check("node 1: 2 sniff messages" in out and "1 frames sent," in out and
           "node 2: 1 radio reports leaving tx" in out, f"server log: {out[-1500:]}")
+
+
+def test_control_version():
+    """Capability discovery for control messages (version 3, §4.15): a
+    version-3 welcome has CONTROL (and SNIFF); versions 1 and 2 are served as
+    before, without CONTROL."""
+    sys.path.insert(0, HERE)
+    import ref_client as rc
+    srv, sock, log, lf = raw_server("control_version", 3, links=("1-3:-60",))
+    nodes = {nid: RawNode(rc, sock, nid, ver) for nid, ver in ((1, 1), (2, 2), (3, 3))}
+    flags = {}
+    for nid, n in nodes.items():
+        w = n.welcome()
+        check(w[1] == nid, f"node {nid}: welcome for version {w[1]}")
+        flags[nid] = w[2]
+        n.idle(rc.NEVER)
+    check(not flags[1] & (rc.WELCOME_SNIFF | rc.WELCOME_CONTROL), f"version-1 welcome flags {flags[1]:#x}")
+    check(flags[2] & rc.WELCOME_SNIFF and not flags[2] & rc.WELCOME_CONTROL, f"version-2 welcome flags {flags[2]:#x}")
+    check(flags[3] & rc.WELCOME_SNIFF and flags[3] & rc.WELCOME_CONTROL, f"version-3 welcome flags {flags[3]:#x}")
+    for nid, n in nodes.items():
+        check(n.quit(), f"node {nid}: no end of run")
+    srv.wait(10)
+    lf.close()
+
+
+class Driver:
+    """The scenario driver's side of the control socket (docs/SCENARIOS.md §8)."""
+
+    def __init__(self, path):
+        for _ in range(500):
+            if os.path.exists(path):
+                break
+            time.sleep(0.01)
+        self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.s.connect(path)
+        self.f = self.s.makefile("r")
+        self.first = self.f.readline().strip()
+
+    def cmd(self, line):
+        self.s.sendall((line + "\n").encode())
+        return self.f.readline().strip()
+
+
+def control_run(name, asks, c_node=False):
+    """Nodes 1 and 2 (version 3; node 2 in C with c_node), 3 (version 2) and 4
+    (version 1), windows of 30 ms every second, node 1 sending at 2 ms. A
+    driver sends commands to them, stops node 2 at 2.5 s and starts a new
+    instance of it, ends the run at 4.5 s. asks: also the measurement
+    requests and the refused commands. Returns (directory, answers, server log)."""
+    d = os.path.join(ARGS.logdir, name)
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    sock, ctl = sock_path(name), sock_path(name + ".ctl")
+    power = os.path.join(d, "power.json")
+    cmd = [ARGS.bin, "--vtime=4", MEDIUM_PRESET, "--vtime-end=10", f"--vtime-control={ctl}",
+           f"--medium-log={os.path.join(d, 'medium.log')}", f"--power={PROFILE}", f"--power-out={power}",
+           *SNIFF_MODEL, "-g", "1-4:-70", sock]
+    lf = open(os.path.join(d, "server.log"), "w")
+    srv = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, env=dict(os.environ, WSSIM_SEED="3"))
+    for _ in range(500):
+        if os.path.exists(sock) or srv.poll() is not None:
+            break
+        time.sleep(0.01)
+
+    def client(nid, log, ver):
+        if nid == 2 and c_node:
+            args = [ARGS.cbin, "--if-version", str(ver), "--offset-ms", "1010", "--listen", "--no-cca"]
+        else:
+            args = [sys.executable, CLIENT, "--if-version", str(ver)] + (["--tx", "2"] if nid == 1 else [])
+        out = open(os.path.join(d, log), "w")
+        return subprocess.Popen([*args, "--sock", sock, "--id", str(nid)], stdout=out, stderr=subprocess.STDOUT), out
+
+    procs = [client(nid, f"node{nid}.log", ver) for nid, ver in ((1, 3), (2, 3), (3, 2), (4, 1))]
+    ans = {}
+    try:
+        drv = Driver(ctl)
+        ans["first"] = drv.first
+        if asks:
+            ans["explicit_v2"] = drv.cmd("node 3 #1 report")
+            ans["explicit_v1"] = drv.cmd("ask 4 #2 report")
+            ans["range_with_v1"] = drv.cmd("ask 1-4 #3 report")
+            ans["long_text"] = drv.cmd("node 1 #4 " + "x" * 1100)
+            ans["ask_all_0"] = drv.cmd("ask all #5 report")
+        ans["node1"] = drv.cmd("node 1 #6 report")
+        ans["node2"] = drv.cmd("node 2 #7 bogus")
+        ans["until1"] = drv.cmd("run_until 1500000")
+        if asks:
+            ans["ask_1500"] = drv.cmd("ask 1,2 #8 report")
+        ans["until2"] = drv.cmd("run_until 2500000")
+        ans["kill"] = drv.cmd("kill 2")
+        procs.append(client(2, "node2.r1.log", 3))
+        ans["start"] = drv.cmd("start 2")
+        ans["node2_new"] = drv.cmd("node 2 #9 report")
+        if asks:
+            ans["ask_new"] = drv.cmd("ask all #10 report")
+        ans["until3"] = drv.cmd("run_until 4500000")
+        ans["quit"] = drv.cmd("quit")
+        srv.wait(30)
+    finally:
+        if srv.poll() is None:
+            srv.kill()
+            srv.wait()
+        for p, out in procs:
+            try:
+                p.wait(10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+            out.close()
+        lf.close()
+    check(srv.returncode == 0, f"server exit {srv.returncode}")
+    for p, out in procs:
+        check(p.returncode == 0, f"{out.name}: exit {p.returncode}")
+    with open(os.path.join(d, "server.log")) as f:
+        return d, ans, f.read()
+
+
+def _lines(d, name):
+    with open(os.path.join(d, name)) as f:
+        return [ln.split() for ln in f]
+
+
+def test_control():
+    """Control messages (§4.15) through the scenario driver's control socket
+    (docs/SCENARIOS.md §8): "node" and "ask" reach version-3 clients as "xk"
+    ("all": the running clients with CONTROL, not those of versions 1 and 2),
+    each answered in the client's log (CTL1); an explicit ID of a version-1
+    or version-2 client and a text over 1024 bytes are refused; a wake with
+    only measurement requests is not charged (the power report, the node
+    logs without the report lines and the medium log are those of the same
+    run without them); a client stopped by the driver and started again is a
+    fresh instance, which takes control messages too. The same with node 2 a
+    C client."""
+    for c_node in (False, True):
+        tag = "_c" if c_node else ""
+        da, a, out = control_run("control" + tag, True, c_node)
+        db, b, _ = control_run("control_noask" + tag, False, c_node)
+        check(a["first"] == "at 0", f"first line {a['first']}")
+        check(a["explicit_v2"].startswith("err node 3 is a client of radio interface version 2") and
+              a["explicit_v1"].startswith("err node 4 is a client of radio interface version 1") and
+              a["range_with_v1"].startswith("err node 3") and a["long_text"].startswith("err text of 1103 bytes"),
+              f"refusals {a}")
+        check(a["ask_all_0"] == "ok 2" and a["node1"] == "ok 1" and a["node2"] == "ok 1" and
+              a["ask_1500"] == "ok 2" and a["kill"] == "ok" and a["start"] == "ok" and a["node2_new"] == "ok 1" and
+              a["ask_new"] == "ok 2" and a["quit"] == "bye", f"answers {a}")
+        n1, n2, n2r = _lines(da, "node1.log"), _lines(da, "node2.log"), _lines(da, "node2.r1.log")
+        ctl = lambda ls: [(int(x[0]), x[3], x[4], " ".join(x[5:])) for x in ls if len(x) > 4 and x[2] == "CTL1"]
+        check(ctl(n1) == [(0, "ok", "5", ""), (0, "ok", "6", ""), (1500000, "ok", "8", ""), (2500000, "ok", "10", "")],
+              f"node 1 answers {ctl(n1)}")
+        check(ctl(n2) == [(0, "ok", "5", ""), (0, "err", "7", "unknown command"), (1500000, "ok", "8", "")],
+              f"node 2 answers {ctl(n2)}")
+        check(ctl(n2r) == [(2500000, "ok", "9", ""), (2500000, "ok", "10", "")], f"new node 2 answers {ctl(n2r)}")
+        rep = [(int(x[0]), x[3], x[-1]) for x in n1 if x[2] == "report"]
+        check(rep == [(0, "state=off", "ask=1"), (0, "state=off", "ask=0"), (1500000, "state=off", "ask=1"),
+                      (2500000, "state=off", "ask=1")], f"node 1 reports {rep}")
+        start = [x for x in n2r if x[2] == "start"]
+        check(start and "start_us=2500000" in start[0], f"new instance's start {start}")
+        for nid in (3, 4):
+            check(not [x for x in _lines(da, f"node{nid}.log") if "CTL1" in x or "report" in x[2:3]],
+                  f"node {nid} got a control message")
+        check("radio interface: 9 control messages delivered to clients (6 measurement requests)" in out and
+              "node 2 started at 2.500000 s (scenario: new instance, radio interface)" in out, out[-2000:])
+        # The measurement requests changed nothing but the report lines
+        quiet = lambda ls: [x for x in ls if not (len(x) > 2 and x[2] in ("CTL1", "report"))]
+        for name in ("node1.log", "node2.log", "node2.r1.log", "node3.log", "node4.log", "medium.log"):
+            check(quiet(_lines(da, name)) == quiet(_lines(db, name)), f"{name} differs with the measurement requests")
+        with open(os.path.join(da, "power.json")) as f:
+            pa = json.load(f)
+        with open(os.path.join(db, "power.json")) as f:
+            pb = json.load(f)
+        check(pa["nodes"] == pb["nodes"], "power report differs with the measurement requests")
+        n1p = [n for n in pa["nodes"] if n["node"] == 1][0]
+        print(f"     {'C node 2' if c_node else 'node 2'}: node 1 {n1p['avg_current_ma'] * 1000:.1f} uA, "
+              f"{n1p['mcu']['states']['active']['count']} charged wakes, with and without the measurement requests")
 
 
 class RawNode:

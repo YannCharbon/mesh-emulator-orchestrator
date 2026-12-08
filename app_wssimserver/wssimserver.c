@@ -1376,6 +1376,7 @@ static uint64_t vt_now;                         // time of the last wake
 static uint64_t vt_wakes, vt_frames_in, vt_frames_out;
 static uint64_t vt_cut[MAX_NODES][MAX_NODES / 64]; // vt_cut[dst]: senders it no longer hears
 static uint64_t vt_verdicts_out, vt_senses, vt_sniffs_in, vt_sniff_results_out;
+static uint64_t vt_controls_out, vt_asks_out;      // "xk" to clients of the radio interface
 static uint8_t *vt_cca_shm;                     // the CCA shared memory (SIM_SHM_CCA_STRIDE bytes per node)
 
 /*
@@ -1403,6 +1404,13 @@ static struct {
 static bool vt_radio_if(int node)
 {
     return slot_of_node[node] && conns[slot_of_node[node]].radio_if;
+}
+
+// A client of the radio interface that takes control messages ("xk"):
+// version 3 or later (docs/RADIO_INTERFACE.md §4.15)
+static bool vt_ri_control(int node)
+{
+    return vt_radio_if(node) && conns[slot_of_node[node]].radio_if >= 3;
 }
 
 // The driver states of app_wshwsim/sl_rf_driver.c (byte 0 of a node's
@@ -1964,6 +1972,11 @@ static int vt_wake(struct ctxt *ctxt, int node, uint64_t t)
         if (msgs[i].ctl) {
             if (!ret && vt_send(node, msgs[i].frame->data, msgs[i].frame->len))
                 ret = -1;
+            if (!memcmp(msgs[i].frame->data, "xk", 2)) {
+                vt_controls_out++;
+                if (((const struct sim_control *)msgs[i].frame->data)->flags & SIM_CONTROL_ASK)
+                    vt_asks_out++;
+            }
             vt_unref(msgs[i].frame);
             continue;
         }
@@ -2085,6 +2098,8 @@ static int vt_welcome(int node, const struct nsim_welcome *welcome)
         w.version = conns[slot_of_node[node]].radio_if;
         if (w.version >= 2 && med_central())
             w.flags |= SIM_WELCOME_SNIFF;
+        if (w.version >= 3)
+            w.flags |= SIM_WELCOME_CONTROL;
         w.reserved = pwr_cca_us(node);     // cca_us (docs/RADIO_INTERFACE.md §4.3)
         vt_ri_reset(node);
     }
@@ -2187,13 +2202,15 @@ static void ctl_accept(void)
     INFO("scenario: driver connected");
 }
 
-// A node list: "all" (every connected Nanostack node), or IDs and ranges
+// A node list for "node" and "ask": "all" (every running Nanostack node and
+// every running client of the radio interface that takes control messages),
+// or IDs and ranges
 static int ctl_nodes(char *spec, uint64_t *mask)
 {
     memset(mask, 0, MAX_NODES / 8);
     if (!strcmp(spec, "all")) {
         for (int n = 0; n < MAX_NODES; n++)
-            if (slot_of_node[n] && !vt_radio_if(n))
+            if (slot_of_node[n] && (!vt_radio_if(n) || vt_ri_control(n)))
                 bitmap_set(n, mask, MAX_NODES / 64);
         return 0;
     }
@@ -2233,18 +2250,29 @@ static int ctl_start(struct ctxt *ctxt, int node, struct nsim_welcome *welcome, 
     }
     p.fd = fd;
     if (poll(&p, 1, 60000) <= 0 || (len = recv(fd, &hello, sizeof(hello), 0)) != sizeof(hello) ||
-        memcmp(hello.magic, "xh", 2) || hello.node_id != node || !(hello.flags & SIM_HELLO_VTIME)) {
+        memcmp(hello.magic, "xh", 2) || hello.node_id != node || !(hello.flags & SIM_HELLO_VTIME) ||
+        (hello.flags & ~SIM_HELLO_KNOWN)) {
         close(fd);
         snprintf(err, errlen, "the new connection is not node %d's virtual-time hello", node);
+        return -1;
+    }
+    // A client of the radio interface (docs/RADIO_INTERFACE.md): as at the
+    // run's start, a version this server speaks and the central medium
+    if ((hello.flags & SIM_HELLO_RADIO_IF) &&
+        (hello.version < SIM_RADIO_IF_VERSION_MIN || hello.version > SIM_RADIO_IF_VERSION_MAX || !med_central())) {
+        close(fd);
+        snprintf(err, errlen, "node %d: radio interface version %u refused (this server speaks %d to %d, "
+                 "with the central medium)", node, hello.version, SIM_RADIO_IF_VERSION_MIN, SIM_RADIO_IF_VERSION_MAX);
         return -1;
     }
     fds[slot].fd = fd;
     fds[slot].events = 0;
     conns[slot].node = node;
-    conns[slot].radio_if = 0;
+    conns[slot].radio_if = (hello.flags & SIM_HELLO_RADIO_IF) ? hello.version : 0;
     slot_of_node[node] = slot;
     num_connected++;
-    INFO("virtual time: node %d started at %s (scenario: new instance)", node, vt_time_str(vt_now));
+    INFO("virtual time: node %d started at %s (scenario: new instance%s)", node, vt_time_str(vt_now),
+         conns[slot].radio_if ? ", radio interface" : "");
     welcome->start_us = vt_now;
     if (pwr_enabled())
         pwr_wake(node, vt_now, 0);
@@ -2258,14 +2286,21 @@ static int ctl_start(struct ctxt *ctxt, int node, struct nsim_welcome *welcome, 
 
 static void ctl_push_text(int node, const char *text, bool ask)
 {
-    size_t n = strlen(text);
-    struct vt_frame *f = malloc(sizeof(*f) + n + 2);
+    size_t n = strlen(text), hdr = vt_radio_if(node) ? sizeof(struct sim_control) : 2;
+    struct vt_frame *f = malloc(sizeof(*f) + n + hdr);
 
     FATAL_ON(!f, 1, "malloc: %m");
     f->refs = 0;
-    f->len = n + 2;
-    memcpy(f->data, "xL", 2);
-    memcpy(f->data + 2, text, n);
+    f->len = n + hdr;
+    if (vt_radio_if(node)) {
+        // A client of the radio interface: "xk" (docs/RADIO_INTERFACE.md §4.15)
+        struct sim_control c = { .magic = "xk", .flags = ask ? SIM_CONTROL_ASK : 0, .length = n };
+
+        memcpy(f->data, &c, sizeof(c));
+    } else {
+        memcpy(f->data, "xL", 2);
+    }
+    memcpy(f->data + hdr, text, n);
     // sniff = 1 marks a measurement request: its wake is not charged
     vt_push_ev((struct vt_event){ .t = vt_now, .node = node, .kind = VT_EV_CTL, .frame = f, .sniff = ask });
 }
@@ -2378,9 +2413,25 @@ static int ctl_command(struct ctxt *ctxt, char *line, struct nsim_welcome *welco
             ctl_answer("err text of %zu bytes, at most %d", strlen(rest), SIM_CTL_TEXT_MAX);
             return 0;
         }
+        // Clients of the radio interface: only those that take control
+        // messages, with a shorter text (docs/RADIO_INTERFACE.md §4.15)
+        for (int i = 0; i < MAX_NODES; i++) {
+            if (!bitmap_get(i, mask, MAX_NODES / 64) || !vt_radio_if(i))
+                continue;
+            if (!vt_ri_control(i)) {
+                ctl_answer("err node %d is a client of radio interface version %u, without control messages "
+                           "(version 3)", i, conns[slot_of_node[i]].radio_if);
+                return 0;
+            }
+            if (strlen(rest) > SIM_CONTROL_TEXT_MAX) {
+                ctl_answer("err text of %zu bytes, at most %d for a client of the radio interface (node %d)",
+                           strlen(rest), SIM_CONTROL_TEXT_MAX, i);
+                return 0;
+            }
+        }
         n = 0;
         for (int i = 0; i < MAX_NODES; i++)
-            if (bitmap_get(i, mask, MAX_NODES / 64) && slot_of_node[i] && !vt_radio_if(i)) {
+            if (bitmap_get(i, mask, MAX_NODES / 64) && slot_of_node[i]) {
                 ctl_push_text(i, rest, !strcmp(cmd, "ask"));
                 n++;
             }
@@ -2769,6 +2820,9 @@ out:
         if (vt_sniffs_in)
             INFO("medium: %llu sniffs requested, %llu sniff results delivered", (unsigned long long)vt_sniffs_in,
                  (unsigned long long)vt_sniff_results_out);
+        if (vt_controls_out)
+            INFO("radio interface: %llu control messages delivered to clients (%llu measurement requests)",
+                 (unsigned long long)vt_controls_out, (unsigned long long)vt_asks_out);
         intf_advance(vt_now);   // the run's end, for the interferers' statistics
         med_finish();
     }

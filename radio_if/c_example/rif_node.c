@@ -5,7 +5,7 @@
  * message layout below comes from the document's §4. It shows that a client
  * in a stack's own language can be written from the document, and it
  * exchanges frames with the Python reference client. It speaks interface
- * version 1 by default, and version 2 with --if-version 2.
+ * version 1 by default, and version 2 or 3 with --if-version.
  *
  * Protocol (a demonstration only): the node sends a frame every --period-ms
  * at --offset-ms of each period on its own clock, with a CCA before it (a busy
@@ -20,6 +20,11 @@
  * due within it. With --lp-preamble-ms its frames are sent with that wake-up
  * preamble ("xl"), which should be longer than the receivers' sniff period
  * plus their sniff.
+ *
+ * Control messages (version 3, §4.15): it knows the command "report" (one
+ * "report" line with its radio state) and answers each control message in
+ * its log, "CTL1 ok <seq>" or "CTL1 err <seq> <reason>". A measurement
+ * request (ASK) changes no state and is not counted in the wake's work.
  *
  * Output: one line per event, "<virtual us> <node> <event> k=v ...", in the
  * format of radio_if/ref_client.py.
@@ -49,6 +54,9 @@
 #define HELLO_RADIO_IF 0x0002
 #define WELCOME_POWER 0x0001
 #define WELCOME_SNIFF 0x0004                    /* §4.3, version 2 */
+#define WELCOME_CONTROL 0x0008                  /* §4.3, version 3 */
+#define CONTROL_ASK 0x01                        /* §4.15 */
+#define CONTROL_TEXT_MAX 1024
 #define FRAME_MEDIUM 0x01
 #define FRAME_LONG_PREAMBLE 0x02                /* §4.6, version 2 */
 #define EV_CCA 0x01
@@ -167,6 +175,13 @@ struct __attribute__((packed)) msg_lp {             /* §4.14, version 2: a comp
     uint32_t preamble_us;
 };
 
+struct __attribute__((packed)) msg_control {        /* §4.15, version 3: length bytes of text follow */
+    char magic[2];
+    uint8_t flags;
+    uint8_t reserved;
+    uint16_t length;
+};
+
 _Static_assert(sizeof(struct msg_hello) == 8, "hello");
 _Static_assert(sizeof(struct msg_welcome) == 32, "welcome");
 _Static_assert(sizeof(struct msg_wake) == 16, "wake");
@@ -179,6 +194,7 @@ _Static_assert(sizeof(struct msg_wake_report) == 16, "wake report");
 _Static_assert(sizeof(struct msg_sniff) == 16, "sniff");
 _Static_assert(sizeof(struct msg_sniff_result) == 32, "sniff result");
 _Static_assert(sizeof(struct msg_lp) == 8, "long-preamble header");
+_Static_assert(sizeof(struct msg_control) == 6, "control");
 _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "the interface is little-endian (§4.1)");
 
 /* ---- the node ---- */
@@ -490,6 +506,32 @@ static void on_sniff_result(const struct msg_sniff_result *d)
     /* RECEIVING: the frame is held already, its verdict will come */
 }
 
+/* A control message (§4.15): "#<seq> <command> [args]", answered in the log */
+static void on_control(const uint8_t *buf, size_t len)
+{
+    const struct msg_control *c = (const struct msg_control *)buf;
+    char text[CONTROL_TEXT_MAX + 1], *cmd;
+    unsigned long sq;
+
+    if (len != sizeof(*c) + c->length || c->length > CONTROL_TEXT_MAX)
+        die("malformed control message");
+    memcpy(text, buf + sizeof(*c), c->length);
+    text[c->length] = '\0';
+    sq = strtoul(text + 1, &cmd, 10);
+    if (text[0] != '#' || cmd == text + 1 || (*cmd && *cmd != ' ')) {
+        log_ev("anomaly what=control_without_sequence_number");
+        return;
+    }
+    while (*cmd == ' ')
+        cmd++;
+    if (!strcmp(cmd, "report")) {
+        log_ev("report state=%s ask=%d", state_names[state], !!(c->flags & CONTROL_ASK));
+        log_ev("CTL1 ok %lu", sq);
+    } else {
+        log_ev("CTL1 err %lu unknown command", sq);
+    }
+}
+
 static void idle(void)
 {
     struct msg_idle i = { .magic = { 'x', 'i' } };
@@ -544,11 +586,11 @@ static void parse(int argc, char **argv)
         }
     }
     if (!opt.sock || opt.id < 0 || opt.id > 4095 || !opt.rate || opt.payload_len > MAX_PSDU ||
-        opt.version < 1 || opt.version > 2 || ((opt.sniff_period_us || opt.lp_preamble_us) && opt.version < 2) ||
+        opt.version < 1 || opt.version > 3 || ((opt.sniff_period_us || opt.lp_preamble_us) && opt.version < 2) ||
         (opt.sniff_period_us && (opt.listen || !opt.sniff_us)) || opt.lp_preamble_us > UINT32_MAX) {
         fprintf(stderr, "usage: %s --sock PATH --id N [--chan C] [--period-ms P] [--offset-ms O] [--frames N]\n"
                 "       [--tx-dbm D] [--rate BPS] [--payload-len L] [--cca-dbm D] [--cca-lead-us US] [--listen] [--no-cca]\n"
-                "       [--if-version 1|2] [--sniff-period-ms P [--sniff-us US] [--sniff-phase-ms PH] [--no-lock]]\n"
+                "       [--if-version 1|2|3] [--sniff-period-ms P [--sniff-us US] [--sniff-phase-ms PH] [--no-lock]]\n"
                 "       [--lp-preamble-ms MS]   (sniffing and long preambles need --if-version 2, not --listen)\n",
                 argv[0]);
         exit(1);
@@ -597,13 +639,18 @@ int main(int argc, char **argv)
         for (i = 0; i < a.count; i++) {
             size_t len = rx(buf, sizeof(buf));
 
-            wr.events += wr.events < UINT16_MAX;
+            /* a measurement request is not the node's work (§4.15) */
+            if (memcmp(buf, "xk", 2) || len < sizeof(struct msg_control) ||
+                !(((const struct msg_control *)buf)->flags & CONTROL_ASK))
+                wr.events += wr.events < UINT16_MAX;
             if (len >= sizeof(struct msg_frame) && !memcmp(buf, "xx", 2))
                 on_frame((const struct msg_frame *)buf, len);
             else if (len == sizeof(struct msg_verdict) && !memcmp(buf, "xv", 2))
                 on_verdict((const struct msg_verdict *)buf);
             else if (opt.version >= 2 && len == sizeof(struct msg_sniff_result) && !memcmp(buf, "xd", 2))
                 on_sniff_result((const struct msg_sniff_result *)buf);
+            else if (opt.version >= 3 && len >= sizeof(struct msg_control) && !memcmp(buf, "xk", 2))
+                on_control(buf, len);
             else
                 die("unexpected message in a wake");
         }

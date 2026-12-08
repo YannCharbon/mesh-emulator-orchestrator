@@ -268,10 +268,10 @@ One command per line on a UNIX stream socket, one answer line each. The first li
 | --- | --- | --- |
 | `run_until <µs>` | `at <µs>` at the next pause | Events up to that time run (events pushed at the current time included) |
 | `now` | `at <µs>` | |
-| `ask <IDS\|all> <text>` | `ok <n>` | As `node`, for a measurement request (`stats`, `tree`): a wake with only such messages is not charged in the power ledger |
-| `node <IDS\|all> <text>` | `ok <n>` | `"xL"` message with the text to these Nanostack nodes, at the current time (delivered at the next `run_until`): `#<seq> ` then `load set KEY=VALUE ...`, `load stop`, `load exclude IDS`, `load include IDS`, `stats`, `tree` (border router), `iface down\|up`; each node answers `CTL1 ok|err <seq>` in its log |
+| `ask <IDS\|all> <text>` | `ok <n>` | As `node`, for a measurement request (`stats`, `tree`; for a client, a report command of its stack): a wake with only such messages is not charged in the power ledger, and the node changes no state for it. A client of the radio interface gets it with the flag `ASK` |
+| `node <IDS\|all> <text>` | `ok <n>` | The text to these nodes, at the current time (delivered at the next `run_until`): as an `"xL"` message to a Nanostack node, as a control message `"xk"` to a client of the radio interface of version 3 (`docs/RADIO_INTERFACE.md` §4.15). `n` is the number of running nodes it went to. Nanostack commands: `#<seq> ` then `load set KEY=VALUE ...`, `load stop`, `load exclude IDS`, `load include IDS`, `stats`, `tree` (border router), `iface down\|up`; a client's commands are its stack's. Each node answers `CTL1 ok|err <seq>` in its log. `all`: every running Nanostack node and every running client of version 3. An explicit ID of a client of version 1 or 2 (no control messages), or a text over 1024 bytes for a client, is refused with `err <reason>` and nothing is sent; the limit for Nanostack nodes is 65 000 bytes |
 | `kill <id>` | `ok` | As `--vtime-kill` (IDs and arguments are checked strictly: `kill abc` is an error) |
-| `start <id>` | `ok` | Accepts the new instance the driver started (it connects to the simulation socket) and welcomes it now |
+| `start <id>` | `ok` | Accepts the new instance the driver started (it connects to the simulation socket) and welcomes it now; a Nanostack program or a client of the radio interface (of a version the server speaks) |
 | `cut <src> <dst>`, `uncut <src> <dst>` | `ok` | Frames from src no longer (again) reach dst |
 | `link <a> <b> <rssi>` | `ok` | As `--vtime-link` |
 | `neighbors <id>` | `ok <id>:<dBm> ...` | The hearing graph, with each link's stored mean level (the weaker direction) |
@@ -283,7 +283,7 @@ One command per line on a UNIX stream socket, one answer line each. The first li
 | `log <text>` | `ok` | `scenario: <text>` in `simserver.log` |
 | `quit` | `bye` | Ends the run (a closed connection without it fails the run) |
 
-`run.sh` with `SCENARIO`: checks the file, starts the server with `--vtime-control` (socket `<SOCK>.ctl`), the programs with `load_control = true` and `stats = true`, then the driver; the driver ends the run (`<seconds>` is a cap, and may be left out: the plan's `run_s`). `programs.txt` holds every program's command line, for restarts. A node the scenario stopped does not fail the run.
+`run.sh` with `SCENARIO`: checks the file, starts the server with `--vtime-control` (socket `<SOCK>.ctl`), the programs with `load_control = true` and `stats = true`, then the driver; the driver ends the run (`<seconds>` is a cap, and may be left out: the plan's `run_s`). `programs.txt` holds every program's command line, `<id> <command>` per line, for restarts: the border router, the routers and the clients of the radio interface (`IF_NODES`). The driver starts a new instance from that line in the run directory and sends `start <id>`; its output goes to `br.r<k>.log`, `node<i>.r<k>.log` or, for a client, `if<i>.r<k>.log` (`k` = 1, 2, … per new instance). A new instance is a power-up: its clock starts at 0, with nothing remembered. A node the scenario stopped does not fail the run, whatever the exit status of a client it stopped.
 
 ## 9. Building blocks (`use`)
 

@@ -2,7 +2,7 @@
 
 This document specifies how a program connects to the emulator as a radio node, sends and receives frames through the emulated radio medium, keeps time and sleeps. It is written for developers who implement a client in their own stack, in any language, from this document alone: no emulator code, no Nanostack code and no header of this repository is needed.
 
-**Interface version 2** (version 1 is still served, §13). The server side is `wssimserver` in virtual-time mode (`--vtime`) with the central radio medium (the default in that mode). A reference client in Python and an example client in C are in `radio_if/` (§12); they are illustrations, and this document is normative: a client is written from this document, not copied from them.
+**Interface version 3** (versions 1 and 2 are still served, §13). The server side is `wssimserver` in virtual-time mode (`--vtime`) with the central radio medium (the default in that mode). A reference client in Python and an example client in C are in `radio_if/` (§12); they are illustrations, and this document is normative: a client is written from this document, not copied from them.
 
 ## 1. Model
 
@@ -28,7 +28,8 @@ first run at virtual time start:
 "xi" idle {next deadline} ------------------->
                                      <-------- "xa" wake {now = t, count = k}
                                      <-------- k messages: "xx" frames received, "xv" verdicts,
-                                               "xd" sniff results (version 2)
+                                               "xd" sniff results (version 2),
+                                               "xk" control messages (version 3)
 work at time t (messages, then own timers) ...
 "xi" idle {next deadline} ------------------->
 ...
@@ -40,8 +41,8 @@ close the connection and exit
 2. **Hello** (`"xh"`, §4.2). It gives the node ID, the flags `VTIME | RADIO_IF` and the interface version. The server refuses a hello it cannot serve by closing the connection (§9).
 3. **Welcome** (`"xw"`, §4.3). The server sends the welcomes once all the nodes of the run (`--vtime=N`) have said hello, one node at a time in ascending ID order. Each welcome starts the node's **first run**, at virtual time `start_us` (0, unless the node is powered up later, §6.3).
 4. **Run.** During a run the client may send radio-state reports, frames and CCA queries, and from version 2 sniff requests and long-preamble frames (§6.7). A run ends when the client sends `"xi"` (idle) with its next deadline.
-5. **Wake** (`"xa"`, §4.4). The server wakes the node at the time of its deadline, or earlier when a frame, a verdict or a sniff result arrives for it. The `"xa"` gives the new time and the number of messages that follow it; the client reads exactly that many. The client then does its work at that time and sends `"xi"` again.
-6. **End.** At the end of the run the server sends `"xq"`. The client closes the connection and exits with status 0. A node stopped during the run (`--vtime-kill`) sees its connection closed by the server, without `"xq"`; it exits too.
+5. **Wake** (`"xa"`, §4.4). The server wakes the node at the time of its deadline, or earlier when a frame, a verdict, a sniff result or a control message arrives for it. The `"xa"` gives the new time and the number of messages that follow it; the client reads exactly that many. The client then does its work at that time and sends `"xi"` again.
+6. **End.** At the end of the run the server sends `"xq"`. The client closes the connection and exits with status 0. A node stopped during the run (`--vtime-kill`, or a scenario driver's `kill`) sees its connection closed by the server, without `"xq"`; it exits too.
 
 The client never waits for anything other than the server. It must not sleep, poll a wall clock or read other inputs while it waits, because the server waits for the client's `"xi"` before anything else happens in the network.
 
@@ -76,7 +77,7 @@ The client never waits for anything other than the server. It must not sleep, po
 | 0 | 2 | magic | `"xh"` |
 | 2 | 2 | node_id | 0 to 4095 |
 | 4 | 2 | flags | `0x0003`: `VTIME` (0x0001, the node runs on virtual time) and `RADIO_IF` (0x0002, a client of this interface). Other bits are refused |
-| 6 | 2 | version | the interface version the client implements: 1 or 2 (§13) |
+| 6 | 2 | version | the interface version the client implements: 1, 2 or 3 (§13) |
 
 ### 4.3 Welcome `"xw"`: server → client, 32 bytes
 
@@ -84,7 +85,7 @@ The client never waits for anything other than the server. It must not sleep, po
 | --- | --- | --- | --- |
 | 0 | 2 | magic | `"xw"` |
 | 2 | 2 | version | the interface version in use: the one in the hello |
-| 4 | 4 | flags | `POWER` (0x0001): the server records power, so the client may send `"xc"` (§7). `MEDIUM` (0x0002): the central medium decides reception; always set for clients of this interface. `SNIFF` (0x0004): the server serves preamble sniffing for this client, `"xn"` and `"xl"` (§6.7); set only for version 2 or later. Ignore unknown bits |
+| 4 | 4 | flags | `POWER` (0x0001): the server records power, so the client may send `"xc"` (§7). `MEDIUM` (0x0002): the central medium decides reception; always set for clients of this interface. `SNIFF` (0x0004): the server serves preamble sniffing for this client, `"xn"` and `"xl"` (§6.7); set only for version 2 or later. `CONTROL` (0x0008): the server may send this client control messages, `"xk"` (§4.15); set for version 3 or later. Ignore unknown bits |
 | 8 | 8 | seed | the run's base seed (§6.4) |
 | 16 | 4 | drift_ppb | the node's clock error, signed (§6.3) |
 | 20 | 4 | cca_us | the node's CCA duration in µs, `uint32`: its power profile's `cca_us` (§6.6, §7), for the PHY mode set with `--power-mode` or else the profile's common value; 0 when the server records no power. Sent to clients of this interface only. Servers before 2026-11-09 sent 0 (reserved) |
@@ -97,7 +98,7 @@ The welcome is also the first wake: the node's current time is `start_us`.
 | Offset | Size | Field | Value |
 | --- | --- | --- | --- |
 | 0 | 2 | magic | `"xa"` |
-| 2 | 2 | count | number of messages that follow (frames, verdicts and, in version 2, sniff results), 0 to 65535 |
+| 2 | 2 | count | number of messages that follow (frames, verdicts, from version 2 sniff results, from version 3 control messages), 0 to 65535 |
 | 4 | 4 | reserved | |
 | 8 | 8 | now_us | the new virtual time; never earlier than the previous one |
 
@@ -219,11 +220,29 @@ Not answered at once: one `"xd"` comes in a later wake (§6.7).
 
 One message: the 8-byte header and the `"xx"` in a single `send()`. Receivers get the frame as an ordinary `"xx"` with the `LONG_PREAMBLE` flag (version-2 clients only). With `preamble_us` = 0 it is an ordinary frame, without the flag.
 
+### 4.15 Control message `"xk"`: server → client, 6 bytes + text, version 3
+
+| Offset | Size | Field | Value |
+| --- | --- | --- | --- |
+| 0 | 2 | magic | `"xk"` |
+| 2 | 1 | flags | `0x01` (`ASK`): a measurement request (below); other bits 0 |
+| 3 | 1 | reserved | |
+| 4 | 2 | length | bytes of text that follow, 1 to 1024 |
+| 6 | length | text | UTF-8, no terminator |
+
+A control message comes from the scenario driver's control socket (`wssimserver --vtime-control`, `docs/SCENARIOS.md` §8): the text of its `node` or `ask` command, delivered in the node's next wake at the time the driver sent it (the time at which the run is paused). Only a client whose welcome has `CONTROL` receives one. It is a message of the wake like the others: it counts in the `"xa"` count and comes in the queue's order (§5.2).
+
+**Text.** `#<seq> <command> [args...]`: a sequence number in decimal, a space, then a command of the client's own protocol and its arguments, separated by spaces. The interface defines no command; each stack defines its own.
+
+**Answer.** The client answers each control message with one line in its log (§10): `CTL1 ok <seq>` when it carried out the command, `CTL1 err <seq> <reason>` when it did not (an unknown command, a command it cannot carry out now), with the usual leading virtual-time word. It sends nothing back to the server. A driver reads the answers in the logs.
+
+**`ASK` (measurement request).** The command asks the client to print something (a report of its state), nothing else: the client changes neither its radio state nor its protocol state, sends no frame, starts no timer and moves no deadline. A wake that carries only `ASK` messages is not charged in the power report (§7), so a node that is measured has the same power figures as one that is not. A client that counts its work in `"xc"` does not count `ASK` messages.
+
 ## 5. Sequencing in virtual time
 
 ### 5.1 How the server orders the network
 
-- The server holds a queue of events: each node's deadline (from its last `"xi"`; a new `"xi"` replaces it) and messages due to a node (frames at their start, verdicts at their end, sniff results at their time).
+- The server holds a queue of events: each node's deadline (from its last `"xi"`; a new `"xi"` replaces it) and messages due to a node (frames at their start, verdicts at their end, sniff results at their time, control messages at the time the driver sent them).
 - It takes the earliest event by **time, then node ID, then queue order**, and wakes that node with every event due to it at that time: one `"xa"` carries them all. Nodes at the same time run in ascending ID order.
 - Until the client's `"xi"`, nothing else happens in the network. Frames the client sends during its run start at the current time.
 - A deadline earlier than the current time is moved to the current time, with a warning in the server's log. A deadline equal to the current time wakes the node again at that time, after the nodes with lower IDs that are due then.
@@ -362,6 +381,7 @@ With `--power=PROFILE` the server keeps a charge ledger per node and writes `pow
 - **Radio:** the states of the `"xr"` reports and those a sniff implies (§6.7), each charged with the profile's current for that state (`TX` per `tx_dbm`), the transitions between them, and the CCA events.
 - **MCU:** a wake starts at each `"xa"` (and at the welcome) and ends at the next `"xi"`. Its active time is modelled from the profile's cycle counts: a fixed cost per wake, plus a cost per frame delivered, per frame received (`RECEIVE` reports) and sent (`TX` reports), per unit of work and per timer expiry of each cause given in `"xc"`. The rest of the interval until the next wake is sleep. The sleep is deep when the radio is `OFF` (or `IDLE`, if the profile says an idle radio does not keep the fast clock) and the idle time is long enough to make deep sleep cheaper; otherwise it is light sleep.
 - **`"xc"` is optional.** Without it each wake costs the fixed cost plus its frames.
+- **Measurement requests are free.** A wake whose messages are all control messages with `ASK` (§4.15), and that is not the node's deadline, is not charged: no MCU wake, its `"xc"` and `"xi"` are ignored by the ledger, and the node stays asleep in the ledger as if the wake had not happened. Radio reports sent during it are still applied, which is why the client sends none.
 - **`phy_mode`:** with 0, the profile's common values apply; a profile may hold values per Wi-SUN FSK PHY mode (`docs/POWER_MODEL.md` §6.2), selected when the client reports the mode it runs. The numbers are those of 2-FSK with bit rate and modulation index h: 1 = mode 1a (50 kbit/s, h = 0.5), 2 = 1b (50 kbit/s, h = 1), 3 = 2a (100 kbit/s, h = 0.5), 4 = 2b (100 kbit/s, h = 1), 5 = mode 3 (150 kbit/s, h = 0.5), 6 = 4a (200 kbit/s, h = 0.5), 7 = 4b (200 kbit/s, h = 1), 8 = mode 5 (300 kbit/s, h = 0.5).
 
 Every current, time and cycle count is in the profile, which the user chooses (`examples/power/*.ini`); the client does not send currents.
@@ -396,7 +416,7 @@ Links are given in dBm, the received power at the receiver. Their values are dir
 | Case | What the server does |
 | --- | --- |
 | Hello of the wrong size or magic, node ID above 4095, unknown flag bits | closes the connection; warning |
-| Interface version outside the server's range (1 to 2) | closes the connection; warning with the supported range |
+| Interface version outside the server's range (1 to 3) | closes the connection; warning with the supported range |
 | `RADIO_IF` without `VTIME`, or with `--medium=legacy`, or a server without `--vtime` | closes the connection; warning |
 | A node ID already connected, or more hellos than `--vtime=N` | closes the connection; warning |
 | A node disconnects before the run starts | drops it and waits for another hello |
@@ -407,6 +427,7 @@ Links are given in dBm, the received power at the receiver. Their values are dir
 | `"xr"` with an unknown state | ignores it; warning and count |
 | `"xn"` or `"xl"` from a version-1 client | drops it; warning and count |
 | `"xl"` shorter than its header and a frame header | drops it; warning |
+| A driver's `node` or `ask` command (`docs/SCENARIOS.md` §8) naming a client of version 1 or 2 by its ID, or with a text over 1024 bytes for a client | sends nothing to any node; answers the driver `err <reason>`. `all` takes only the clients with `CONTROL` |
 | `"xi"` of the wrong size | stops the run; exit status 1 |
 | Any other unknown message | drops it; warning |
 | Deadline in the past | moves it to the current time; warning |
@@ -428,6 +449,8 @@ wait
 ```
 
 The profile is the one for duty-cycled nodes (§7, "Which profile"). `sim_utils/vtime/run.sh` does the same with `IF_NODES` (below) and writes `simserver.log`, `if<i>.log`, `run_info.txt` and, with `POWER`, `power.json`; with node 0 among the clients the run has no Nanostack program and needs no `examples/` directory.
+
+**Scenarios.** With `SCENARIO` (`docs/SCENARIOS.md`), `run.sh` records each client's command line in `programs.txt`, as it does for the Nanostack programs. The driver can then stop a client (`kill`: the server closes its connection, as for `--vtime-kill`) and start a new instance of it from that command line (`restart`, or `kill` with `for_s`): the new instance connects, says hello with the same node ID and is welcomed at the current virtual time, with `start_us` = that time. It is a power-up: the client starts with nothing remembered. Its output goes to `if<i>.r<k>.log` (`k` = 1, 2, … for each new instance). The driver's `node` and `ask` commands reach clients of version 3 as control messages (§4.15).
 
 **Topologies in a file.** `--group-file=FILE` reads the `-g` options from a file, one per line: `A,B:RSSI`, `A,B` or a group such as `0-3:RSSI`, with or without a leading `-g` (or `--group=`); blank lines and `#` comments (whole line or end of line) are skipped, and a malformed line stops the server with its file name and line number. It has no size limit, unlike the command line (about 2000 nodes of a building, `docs/SCALE.md` §4). `run.sh`'s `TOPO=` file has the same format (`sim_utils/vtime/README.md`, "Topology files"). `radio_if/scale/gen_building.py` writes such a file for a multi-floor building from a path-loss model (`docs/SCALE.md` §2):
 
@@ -483,9 +506,9 @@ loop:
 
 ## 12. The reference client and its tests
 
-`radio_if/ref_client.py` (Python standard library only) implements this interface, version 2 (`RadioIf`; `--if-version=1` asks for version 1), and two small protocols on top of it: `WindowNode`, periodic receive windows on the node's own clock, the radio off between them, frames at given offsets in the window with CCA before each; and `SniffNode`, preamble sampling (§6.7): a sniff of `--sniff-us` every `--sniff-period-ms` with the lock flag, the radio off in between, and frames sent with a wake-up preamble (`--lp-tx`, `--lp-preamble-ms`).
+`radio_if/ref_client.py` (Python standard library only) implements this interface, version 3 (`RadioIf`; it asks for version 2 unless `--if-version` says otherwise: 1, or 3 for control messages, §4.15, where it knows one command, `report`, which prints the node's radio state), and two small protocols on top of it: `WindowNode`, periodic receive windows on the node's own clock, the radio off between them, frames at given offsets in the window with CCA before each; and `SniffNode`, preamble sampling (§6.7): a sniff of `--sniff-us` every `--sniff-period-ms` with the lock flag, the radio off in between, and frames sent with a wake-up preamble (`--lp-tx`, `--lp-preamble-ms`).
 
-`radio_if/c_example/rif_node.c` is a second client, in C, written from this document alone (its message structures come from §4, with no header of this repository): a frame every period at a given offset on the node's own clock, CCA before each, the receiver on between frames (`--listen`) or turned on only for the CCA. It speaks version 1 by default (it shows that version-1 clients keep working) and version 2 with `--if-version 2`: then it can sniff (`--sniff-period-ms`, `--sniff-us`, `--sniff-phase-ms`, `--no-lock`; the radio off between sniffs) and send its frames with a wake-up preamble (`--lp-preamble-ms`). It builds with `cc -O2 -o rif_node rif_node.c`.
+`radio_if/c_example/rif_node.c` is a second client, in C, written from this document alone (its message structures come from §4, with no header of this repository): a frame every period at a given offset on the node's own clock, CCA before each, the receiver on between frames (`--listen`) or turned on only for the CCA. It speaks version 1 by default (it shows that version-1 clients keep working), version 2 with `--if-version 2`, and version 3 with `--if-version 3` (control messages, §4.15: the command `report`). From version 2 it can sniff (`--sniff-period-ms`, `--sniff-us`, `--sniff-phase-ms`, `--no-lock`; the radio off between sniffs) and send its frames with a wake-up preamble (`--lp-preamble-ms`). It builds with `cc -O2 -o rif_node rif_node.c`.
 
 `radio_if/test_ref_client.py` runs them against `wssimserver`:
 
@@ -501,7 +524,7 @@ loop:
 | `window_closed` | Frames sent while the receiver's radio is off are not heard (`not_listening`) |
 | `drift_power_up` | A node 100 ppm fast and powered up at 0.5 s opens its windows at the virtual times the clock formula gives and still receives |
 | `c_client` | The C client and the Python client in one run exchange every frame; a C node with its radio off between frames has its CCAs charged inside its short listens |
-| `hello_refused` | The server refuses an unknown version (0 and 3), unknown flags, the interface without virtual time (also for a later instance, `--vtime-start`), and the legacy medium |
+| `hello_refused` | The server refuses an unknown version (0 and 4), unknown flags, the interface without virtual time (also for a later instance, `--vtime-start`), and the legacy medium |
 | `sniff_lp` | A sender with a 105 ms wake-up preamble and two receivers sniffing 1 ms every 100 ms: each receiver detects each preamble one dwell into its first sniff inside it, is locked onto the frame and receives it; its other sniffs find the noise floor; the server applies the sniff states (the clients report none), and the power report has exactly the listening, receiving and TX times |
 | `sniff_frame_starts` | A frame with an ordinary preamble that starts inside a sniff locks the receiver at its start (the server put the client in `LISTEN`), and the sniff reports it with `locked` = 2 |
 | `c_sniff` | The C client in version 2: a C sender and a Python sender with a 105 ms wake-up preamble, a C and a Python receiver sniffing 1 ms every 100 ms; each receiver detects, locks onto and receives every frame through its sniffs, with exactly the listening, receiving and TX times in the power report; a version-1 C client that listens receives the same frames from their start, without the `LONG_PREAMBLE` flag |
@@ -510,6 +533,8 @@ loop:
 | `sniff_xn_while_receiving` | `"xn"` while holding a frame, after its preamble: the frame is lost (`left`), no verdict comes, the sniff ends with nothing detected and the frame's power as the energy; `"xn"` during the node's own frame that outlasts the window: the `"xd"` at the window's end, the radio left in `TX` until the frame's end, no rule broken |
 | `asymmetric_link` | A link given in both directions with different values: each receiver gets its own direction's power in the medium log, and the server logs the asymmetric link; a link given once is the same both ways |
 | `welcome_cca_us` | The welcome's `cca_us`: the profile's common value (160 µs), the mode-3 value with `--power-mode=3` (53 µs), 0 without power recording |
+| `control_version` | A version-3 welcome has `CONTROL` (and `SNIFF`); version-1 and version-2 welcomes are as before, without `CONTROL` |
+| `control` | Through the control socket (`docs/SCENARIOS.md` §8): `node` and `ask` reach the version-3 clients (Python, and C in a second pass) as `"xk"`, each answered `CTL1 ok` or `CTL1 err` in the client's log at the driver's time; `all` takes only the clients with `CONTROL`; an explicit ID of a version-1 or version-2 client, and a text over 1024 bytes, are refused with `err`; the power report, the medium log and the node logs (without the report lines) are identical to those of the same run without the measurement requests; a client stopped by the driver and started again is a new instance from that time, which takes control messages too |
 | `sniff_report_in_window` | During a sniff, a report of `OFF` and one of `LISTEN` on another channel end the sniff with no `"xd"` (`left`) and the radio hears nothing more; `LISTEN` and then `RECEIVE` on the sniff channel keep it: a frame that starts in the window is received and the sniff reports it with `locked` = 2 |
 
 ```bash
@@ -522,7 +547,7 @@ The logs go to a new temporary directory (`radio_if_*` in `$TMPDIR`, by default 
 
 ## 13. Versioning
 
-- The interface version is negotiated in the hello; the welcome confirms it. The server supports a range of versions (today 1 to 2) and refuses others by closing the connection.
+- The interface version is negotiated in the hello; the welcome confirms it. The server supports a range of versions (today 1 to 3) and refuses others by closing the connection.
 - Additions that a client of an older version can ignore do not change the version: new welcome flags, new server options, new optional client messages, a value in a field that was reserved (ignored on receipt, §4.1). A client ignores unknown welcome flags. Such an addition so far: the welcome's `cca_us` (2026-11-09, both versions).
 - Any change that a client of an older version would misread (a field's meaning or a message's layout, a new message the server sends during a wake) gives a new version. The server keeps the older versions for as long as clients use them.
 
@@ -530,8 +555,11 @@ The logs go to a new temporary directory (`radio_if_*` in `$TMPDIR`, by default 
 | --- | --- |
 | 1 | §1–§12 without §6.7 |
 | 2 | Preamble sniffing (§6.7): the client messages `"xn"` and `"xl"`, the server message `"xd"` in a wake, the welcome flag `SNIFF` and the frame flag `LONG_PREAMBLE` |
+| 3 | Control messages (§4.15): the server message `"xk"` in a wake and the welcome flag `CONTROL` |
 
 **Discovering sniffing.** A client that needs sniffing asks for version 2 and checks `SNIFF` in its welcome before it sends `"xn"` or `"xl"`. A server that serves only version 1 refuses the version-2 hello by closing the connection: the client may then connect again with version 1 and run without sniffing, or stop. A version-1 client is served exactly as before: its welcome has no `SNIFF`, it never receives `"xd"` or `LONG_PREAMBLE`, and its `"xn"` and `"xl"` are dropped with a warning and counted (§9), so it cannot wait for an answer that never comes without the server's log saying why.
+
+**Discovering control messages.** A client that takes a scenario driver's commands asks for version 3 and handles `"xk"` when its welcome has `CONTROL`. A server that serves only versions 1 and 2 refuses the version-3 hello: the client may connect again with version 2 and run without control messages. Clients of versions 1 and 2 are served exactly as before: no `CONTROL`, never an `"xk"`, and a driver command that names one of them is refused (§9).
 
 ## 14. Not in this interface
 

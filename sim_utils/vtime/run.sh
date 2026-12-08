@@ -159,7 +159,10 @@
 #                      paths (files the client creates) are relative to
 #                      <outdir>. With node 0 in IF_NODES, the run has no
 #                      Nanostack program at all (no border router, no
-#                      routers): every node of TOPO must then be in IF_NODES
+#                      routers): every node of TOPO must then be in IF_NODES.
+#                      Their command lines go to programs.txt, as the
+#                      Nanostack programs', so that a scenario can stop and
+#                      restart them (a new instance logs to if<i>.r<k>.log)
 #
 # Output in <outdir>: simserver.log, br.log, node<i>.log (each line starts with
 # NSIM_EPOCH_S + virtual time, written by the simulation port), if<i>.log
@@ -434,6 +437,7 @@ start() {   # start <log name> <program and args...>
 	case $log in
 	br) echo "0 $(printf '%q ' "${PRE[@]}" "$@")" >> "$OUT/programs.txt" ;;
 	node*) [[ ${log#node} =~ ^[0-9]+$ ]] && echo "${log#node} $(printf '%q ' "${PRE[@]}" "$@")" >> "$OUT/programs.txt" ;;
+	if*) [[ ${log#if} =~ ^[0-9]+$ ]] && echo "${log#if} $(printf '%q ' "${PRE[@]}" "$@")" >> "$OUT/programs.txt" ;;
 	esac
 	"${PRE[@]}" "$@" > "$OUT/$log.log" 2>&1 &
 	PIDS+=($!); NAME[$!]=$log; ACTIVE[$!]=1
@@ -564,6 +568,11 @@ stopped_ok() {   # stopped_ok <log name>
 	[ -n "${ACCEPTED[$1]:-}" ] && return 0
 	# A scenario may stop any node, the border router too (docs/SCENARIOS.md)
 	if [ -n "${SCENARIO:-}" ] && [ "$1" != simserver ] && grep -q "conductor closed the connection" "$OUT/$1.log"; then
+		ACCEPTED[$1]=1; echo "$1 stopped by the scenario" >> "$OUT/run_info.txt"; return 0
+	fi
+	# A client of the radio interface prints what it likes when stopped: the
+	# server's log says whether the scenario stopped it
+	if [ -n "${SCENARIO:-}" ] && [[ $1 =~ ^if[0-9]+$ ]] && grep -q "virtual time: node ${1#if} stopped" "$OUT/simserver.log"; then
 		ACCEPTED[$1]=1; echo "$1 stopped by the scenario" >> "$OUT/run_info.txt"; return 0
 	fi
 	[ "$1" != br ] && [ "$1" != simserver ] || return 1

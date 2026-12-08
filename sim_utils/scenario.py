@@ -725,7 +725,7 @@ class Driver:
         if not cmdline:
             self.note(f'restart of node {n}: no command line (programs.txt)')
             return
-        base = 'br' if n == 0 else f'node{n}'
+        base = f'if{n}' if os.path.exists(os.path.join(self.dir, f'if{n}.log')) else 'br' if n == 0 else f'node{n}'
         k = 1
         while os.path.exists(os.path.join(self.dir, f'{base}.r{k}.log')):
             k += 1

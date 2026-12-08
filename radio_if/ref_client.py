@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reference client of the emulator's stack-neutral radio interface.
 
-Written from docs/RADIO_INTERFACE.md (interface version 2) alone: it uses
+Written from docs/RADIO_INTERFACE.md (interface version 3) alone: it uses
 the Python standard library only, and no emulator or Nanostack code. One
 process is one node. It illustrates the interface: a client for another
 stack is written from the document, not copied from this file.
@@ -10,9 +10,9 @@ stack is written from the document, not copied from this file.
 Three layers:
 
 - RadioIf: the interface itself (connect, hello, welcome, wakes, frames,
-  verdicts, radio-state reports, CCA, idle, quit, and from version 2
-  preamble sniffs and long-preamble frames). A stack's own client does the
-  same in its own language.
+  verdicts, radio-state reports, CCA, idle, quit, from version 2
+  preamble sniffs and long-preamble frames, and from version 3 control
+  messages). A stack's own client does the same in its own language.
 - WindowNode: a small demonstration protocol on top of it. Every node has a
   receive window of --window-ms at the start of each period of --period-ms
   (on its own clock), sleeps with its radio off in between, and sends its
@@ -24,6 +24,13 @@ Three layers:
   detects. It sends its frames at the times given with --lp-tx, each with a
   wake-up preamble of --lp-preamble-ms ("xl"), so that every sniffing
   neighbour samples the preamble at least once. No CCA before them.
+
+Control messages (version 3, --if-version 3): the scenario driver's "node"
+and "ask" commands reach the node as "xk". It knows one command, "report"
+(one "report" line with its radio state and period, and a MOP1 report with
+--mop-period-ms), and answers each in its log, "CTL1 ok <seq>" or
+"CTL1 err <seq> <reason>". A measurement request (ASK) changes no state and
+is not counted in the wake's work.
 
 Output: one line per event on stdout, "<virtual µs> <node> <event> k=v ...",
 read by test_ref_client.py. With --mop-period-ms, also "<virtual µs> <node>
@@ -41,7 +48,8 @@ import socket
 import struct
 import sys
 
-IF_VERSION = 2                           # the newest version this client implements
+IF_VERSION = 3                           # the newest version this client implements
+DEFAULT_VERSION = 2                      # the version it asks for unless --if-version says otherwise
 
 # Message layouts (docs/RADIO_INTERFACE.md §4): little-endian, no padding
 HELLO = struct.Struct("<2sHHH")          # magic, node_id, flags, version
@@ -57,9 +65,12 @@ VERDICT = struct.Struct("<2sBBIff")      # magic, ok, cause, frame_id, rx_dbm, s
 SNIFF = struct.Struct("<2sHIIBBH")       # magic, channel, duration_us, sniff_id, flags, end_state, reserved
 SNIFF_RESULT = struct.Struct("<2sBBIIHHQff")  # magic, detected, locked, sniff_id, frame_id, src, res, t_us, rssi, sinr
 LP_FRAME = struct.Struct("<2sHI")        # magic, reserved, preamble_us; a complete "xx" follows
+# Version 3 (§4.15)
+CONTROL = struct.Struct("<2sBBH")        # magic, flags, reserved, length; the text follows
 
 HELLO_VTIME, HELLO_RADIO_IF = 0x0001, 0x0002
-WELCOME_POWER, WELCOME_MEDIUM, WELCOME_SNIFF = 0x0001, 0x0002, 0x0004
+WELCOME_POWER, WELCOME_MEDIUM, WELCOME_SNIFF, WELCOME_CONTROL = 0x0001, 0x0002, 0x0004, 0x0008
+CONTROL_ASK = 0x01
 SNIFF_LOCK = 0x01
 NOT_LOCKED, LOCKED, RECEIVING = 0, 1, 2  # "xd" locked
 FRAME_MEDIUM, FRAME_LONG_PREAMBLE = 0x01, 0x02
@@ -88,7 +99,7 @@ class Closed(Exception):
 class RadioIf:
     """One node's connection to the emulator."""
 
-    def __init__(self, sock_path, node_id, version=IF_VERSION):
+    def __init__(self, sock_path, node_id, version=DEFAULT_VERSION):
         self.node_id = node_id
         self.s = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         self.s.connect(sock_path)
@@ -103,6 +114,8 @@ class RadioIf:
         self.power = bool(self.flags & WELCOME_POWER)
         # Sniffing (§6.7): version 2, and the server says it serves it
         self.can_sniff = self.version >= 2 and bool(self.flags & WELCOME_SNIFF)
+        # Control messages (§4.15): version 3, and the server says it sends them
+        self.control = self.version >= 3 and bool(self.flags & WELCOME_CONTROL)
         self._timers_fired = [0] * 6
         self._events = 0
 
@@ -182,7 +195,8 @@ class RadioIf:
 
     def wait(self):
         """Blocks until the next wake: returns its messages, each
-        ("frame", header dict, psdu), ("verdict", dict) or ("sniff", dict).
+        ("frame", header dict, psdu), ("verdict", dict), ("sniff", dict) or
+        ("control", dict).
         Raises Closed."""
         msg = self._recv()
         if msg[:2] != b"xa" or len(msg) != ADVANCE.size:
@@ -207,6 +221,12 @@ class RadioIf:
                 f = SNIFF_RESULT.unpack(m)
                 out.append(("sniff", dict(zip(("detected", "locked", "sniff_id", "frame_id", "src", "reserved",
                                                "t_us", "rssi_dbm", "sinr_db"), f[1:]))))
+            elif m[:2] == b"xk" and len(m) >= CONTROL.size and self.control:
+                _, flags, _, length = CONTROL.unpack_from(m)
+                if len(m) != CONTROL.size + length:
+                    raise RuntimeError(f"control message of {len(m)} bytes, header says {length} bytes of text")
+                out.append(("control", {"ask": bool(flags & CONTROL_ASK),
+                                        "text": m[CONTROL.size:].decode("utf-8", "replace")}))
             else:
                 raise RuntimeError(f"unexpected message {m[:2]!r} in a wake")
         return out
@@ -334,6 +354,23 @@ class WindowNode:
         self.set_state(RECEIVE)
         self.log("rx_start", src=hdr["src"], frame=hdr["frame_id"], rx_dbm=f"{hdr['rx_dbm']:.1f}")
 
+    def on_control(self, c):
+        """A control message (§4.15): "#<seq> <command> [args]", answered
+        with one CTL1 line. With ASK it only prints: no state changes."""
+        word, _, rest = c["text"].partition(" ")
+        if not word.startswith("#") or not word[1:].isdigit():
+            self.log("anomaly", what="control_without_sequence_number")
+            return
+        seq = int(word[1:])
+        cmd = rest.split()
+        if cmd == ["report"]:
+            self.log("report", state=STATE_NAMES[self.state], period=self.period, ask=int(c["ask"]))
+            if self.mop is not None:
+                self.mop.report()
+            print(f"{self.r.now} {self.r.node_id} CTL1 ok {seq}", flush=True)
+        else:
+            print(f"{self.r.now} {self.r.node_id} CTL1 err {seq} unknown command", flush=True)
+
     def on_verdict(self, v):
         if self.held is None or self.held["frame_id"] != v["frame_id"]:
             self.log("verdict_ignored", frame=v["frame_id"])
@@ -358,7 +395,9 @@ class WindowNode:
                 msgs = self.r.wait()
                 # messages first, then the timers due now, by deadline then name
                 for kind, *m in msgs:
-                    self.r.count(events=1)
+                    # a measurement request is not the node's work (§4.15)
+                    if not (kind == "control" and m[0]["ask"]):
+                        self.r.count(events=1)
                     getattr(self, "on_" + kind)(*m)
                 while True:
                     due = sorted((t, n) for n, t in self.timers.items() if t <= self.r.now)
@@ -686,7 +725,8 @@ def main():
     ap.add_argument("--payload-len", type=int, default=16)
     ap.add_argument("--cca-dbm", type=float, default=-85, help="busy at or above this energy")
     ap.add_argument("--no-cca", dest="cca", action="store_false")
-    ap.add_argument("--if-version", type=int, default=IF_VERSION, help="interface version to ask for")
+    ap.add_argument("--if-version", type=int, default=DEFAULT_VERSION,
+                    help=f"interface version to ask for (1 to {IF_VERSION}; 3 for control messages)")
     m = ap.add_argument_group("observation (MOP v1 lines for the mesh testbed controller)")
     m.add_argument("--mop-period-ms", type=float, default=0, help="print MOP1 report lines this often (0: none)")
     m.add_argument("--mop-parent", type=int, default=None, help="report this node as a configured parent")

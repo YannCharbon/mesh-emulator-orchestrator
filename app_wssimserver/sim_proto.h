@@ -43,14 +43,32 @@ static inline int sim_node_id(const uint8_t eui64[8])
 // Versions of the radio interface this server speaks (hello's version).
 // Version 2 adds preamble sniffing ("xn", "xd", "xl"); a version-1 client
 // gets the same server behaviour as before, and its "xn" and "xl" are dropped.
+// Version 3 adds control messages ("xk"); clients of versions 1 and 2 never
+// get one.
 #define SIM_RADIO_IF_VERSION_MIN 1
-#define SIM_RADIO_IF_VERSION_MAX 2
+#define SIM_RADIO_IF_VERSION_MAX 3
 
 // Welcome flag for clients of the radio interface, next to the conductor's
 // NSIM_WELCOME_* (ns_port_sim.h, which leaves this bit unused): the server
 // serves "xn" and "xl" for this client (interface version 2 or later, central
 // medium). Never set in a Nanostack node's welcome.
 #define SIM_WELCOME_SNIFF 0x0004
+// Welcome flag for clients of the radio interface of version 3 or later: the
+// server may send this client control messages ("xk") in its wakes.
+#define SIM_WELCOME_CONTROL 0x0008
+
+// "xk": a control message to a client of the radio interface (version 3), in
+// a wake: the text of a scenario driver's "node" or "ask" command
+// (docs/SCENARIOS.md §8), "#<seq> <command> [args...]", UTF-8, no
+// terminator. The client answers in its log ("CTL1 ok|err <seq>").
+#define SIM_CONTROL_ASK 0x01    // a measurement request: the client changes no state, the wake is not charged
+#define SIM_CONTROL_TEXT_MAX 1024
+struct sim_control {
+    char magic[2];              // "xk"
+    uint8_t flags;              // SIM_CONTROL_*
+    uint8_t reserved;
+    uint16_t length;            // bytes of text after this header
+};
 
 struct sim_hello {
     char magic[2];              // "xh"
