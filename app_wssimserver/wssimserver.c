@@ -2202,15 +2202,15 @@ static void ctl_accept(void)
     INFO("scenario: driver connected");
 }
 
-// A node list for "node" and "ask": "all" (every running Nanostack node and
-// every running client of the radio interface that takes control messages),
-// or IDs and ranges
+// A node list for "node" and "ask": "all" (every running Nanostack node, as
+// before version 3: no client of the radio interface), or IDs and ranges (a
+// client of the radio interface only when it takes control messages)
 static int ctl_nodes(char *spec, uint64_t *mask)
 {
     memset(mask, 0, MAX_NODES / 8);
     if (!strcmp(spec, "all")) {
         for (int n = 0; n < MAX_NODES; n++)
-            if (slot_of_node[n] && (!vt_radio_if(n) || vt_ri_control(n)))
+            if (slot_of_node[n] && !vt_radio_if(n))
                 bitmap_set(n, mask, MAX_NODES / 64);
         return 0;
     }
@@ -2414,15 +2414,11 @@ static int ctl_command(struct ctxt *ctxt, char *line, struct nsim_welcome *welco
             return 0;
         }
         // Clients of the radio interface: only those that take control
-        // messages, with a shorter text (docs/RADIO_INTERFACE.md §4.15)
+        // messages (named by ID), with a shorter text; the others are
+        // skipped, as before version 3 (docs/RADIO_INTERFACE.md §4.15)
         for (int i = 0; i < MAX_NODES; i++) {
-            if (!bitmap_get(i, mask, MAX_NODES / 64) || !vt_radio_if(i))
+            if (!bitmap_get(i, mask, MAX_NODES / 64) || !vt_ri_control(i))
                 continue;
-            if (!vt_ri_control(i)) {
-                ctl_answer("err node %d is a client of radio interface version %u, without control messages "
-                           "(version 3)", i, conns[slot_of_node[i]].radio_if);
-                return 0;
-            }
             if (strlen(rest) > SIM_CONTROL_TEXT_MAX) {
                 ctl_answer("err text of %zu bytes, at most %d for a client of the radio interface (node %d)",
                            strlen(rest), SIM_CONTROL_TEXT_MAX, i);
@@ -2431,7 +2427,7 @@ static int ctl_command(struct ctxt *ctxt, char *line, struct nsim_welcome *welco
         }
         n = 0;
         for (int i = 0; i < MAX_NODES; i++)
-            if (bitmap_get(i, mask, MAX_NODES / 64) && slot_of_node[i]) {
+            if (bitmap_get(i, mask, MAX_NODES / 64) && slot_of_node[i] && (!vt_radio_if(i) || vt_ri_control(i))) {
                 ctl_push_text(i, rest, !strcmp(cmd, "ask"));
                 n++;
             }

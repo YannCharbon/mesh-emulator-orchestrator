@@ -388,11 +388,16 @@ class WindowNode:
     def run(self):
         self.start()
         try:
+            ask_only = False
             while True:
-                if self.mop is not None:
+                # a wake of measurement requests only changes nothing (§4.15):
+                # no MOP report, no MOP setting applied
+                if self.mop is not None and not ask_only:
                     self.mop.tick()
                 self.r.idle(min(self.timers.values()) if self.timers else NEVER)
                 msgs = self.r.wait()
+                ask_only = bool(msgs) and all(kind == "control" and m[0]["ask"] for kind, *m in msgs) and \
+                    not any(t <= self.r.now for t in self.timers.values())
                 # messages first, then the timers due now, by deadline then name
                 for kind, *m in msgs:
                     # a measurement request is not the node's work (§4.15)

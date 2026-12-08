@@ -695,11 +695,20 @@ def control_run(name, asks, c_node=False):
             break
         time.sleep(0.01)
 
+    # Node 1 also prints MOP reports and applies a MOP setting at 1.3 s: a
+    # measurement request at 1.5 s must not apply it early (at its first
+    # wake at or after 1.3 s that is not a measurement request: 2 s)
+    mset = os.path.join(d, "mop_set.txt")
+    with open(mset, "w") as f:
+        f.write('1.3 {"mop":1,"op":"set","seq":1,"req":"r","settings":[{"name":"ref.window_ms","type":"num",'
+                '"value":30}]}\n')
+
     def client(nid, log, ver):
         if nid == 2 and c_node:
             args = [ARGS.cbin, "--if-version", str(ver), "--offset-ms", "1010", "--listen", "--no-cca"]
         else:
-            args = [sys.executable, CLIENT, "--if-version", str(ver)] + (["--tx", "2"] if nid == 1 else [])
+            args = [sys.executable, CLIENT, "--if-version", str(ver)] + (
+                ["--tx", "2", "--mop-period-ms", "700", "--mop-set-file", mset] if nid == 1 else [])
         out = open(os.path.join(d, log), "w")
         return subprocess.Popen([*args, "--sock", sock, "--id", str(nid)], stdout=out, stderr=subprocess.STDOUT), out
 
@@ -711,9 +720,10 @@ def control_run(name, asks, c_node=False):
         if asks:
             ans["explicit_v2"] = drv.cmd("node 3 #1 report")
             ans["explicit_v1"] = drv.cmd("ask 4 #2 report")
-            ans["range_with_v1"] = drv.cmd("ask 1-4 #3 report")
+            ans["range_v12"] = drv.cmd("ask 3-4 #3 report")
             ans["long_text"] = drv.cmd("node 1 #4 " + "x" * 1100)
-            ans["ask_all_0"] = drv.cmd("ask all #5 report")
+            ans["all_clients"] = drv.cmd("ask all #11 report")
+            ans["ask_all_0"] = drv.cmd("ask 1-4 #5 report")
         ans["node1"] = drv.cmd("node 1 #6 report")
         ans["node2"] = drv.cmd("node 2 #7 bogus")
         ans["until1"] = drv.cmd("run_until 1500000")
@@ -725,7 +735,7 @@ def control_run(name, asks, c_node=False):
         ans["start"] = drv.cmd("start 2")
         ans["node2_new"] = drv.cmd("node 2 #9 report")
         if asks:
-            ans["ask_new"] = drv.cmd("ask all #10 report")
+            ans["ask_new"] = drv.cmd("ask 1-4 #10 report")
         ans["until3"] = drv.cmd("run_until 4500000")
         ans["quit"] = drv.cmd("quit")
         srv.wait(30)
@@ -754,10 +764,11 @@ def _lines(d, name):
 
 def test_control():
     """Control messages (§4.15) through the scenario driver's control socket
-    (docs/SCENARIOS.md §8): "node" and "ask" reach version-3 clients as "xk"
-    ("all": the running clients with CONTROL, not those of versions 1 and 2),
-    each answered in the client's log (CTL1); an explicit ID of a version-1
-    or version-2 client and a text over 1024 bytes are refused; a wake with
+    (docs/SCENARIOS.md §8): "node" and "ask" reach version-3 clients named by
+    ID as "xk" ("all": the Nanostack nodes only, as before version 3), each
+    answered in the client's log (CTL1); a version-1 or version-2 client named
+    by ID is skipped (not counted, as before version 3); a text over 1024
+    bytes for a client is refused; a wake with
     only measurement requests is not charged (the power report, the node
     logs without the report lines and the medium log are those of the same
     run without them); a client stopped by the driver and started again is a
@@ -768,10 +779,9 @@ def test_control():
         da, a, out = control_run("control" + tag, True, c_node)
         db, b, _ = control_run("control_noask" + tag, False, c_node)
         check(a["first"] == "at 0", f"first line {a['first']}")
-        check(a["explicit_v2"].startswith("err node 3 is a client of radio interface version 2") and
-              a["explicit_v1"].startswith("err node 4 is a client of radio interface version 1") and
-              a["range_with_v1"].startswith("err node 3") and a["long_text"].startswith("err text of 1103 bytes"),
-              f"refusals {a}")
+        check(a["explicit_v2"] == "ok 0" and a["explicit_v1"] == "ok 0" and a["range_v12"] == "ok 0" and
+              a["all_clients"] == "ok 0" and a["long_text"].startswith("err text of 1103 bytes"),
+              f"skipped and refused {a}")
         check(a["ask_all_0"] == "ok 2" and a["node1"] == "ok 1" and a["node2"] == "ok 1" and
               a["ask_1500"] == "ok 2" and a["kill"] == "ok" and a["start"] == "ok" and a["node2_new"] == "ok 1" and
               a["ask_new"] == "ok 2" and a["quit"] == "bye", f"answers {a}")
@@ -793,9 +803,15 @@ def test_control():
         check("radio interface: 9 control messages delivered to clients (6 measurement requests)" in out and
               "node 2 started at 2.500000 s (scenario: new instance, radio interface)" in out, out[-2000:])
         # The measurement requests changed nothing but the report lines
-        quiet = lambda ls: [x for x in ls if not (len(x) > 2 and x[2] in ("CTL1", "report"))]
+        # (node 1's MOP reports: those of the "report" command are printed only
+        # with the requests; the periodic ones must be the same)
+        quiet = lambda ls: [x for x in ls if not (len(x) > 2 and x[2] in ("CTL1", "report")) and not (
+            len(x) > 3 and x[2] == "MOP1" and '"type":"report"' in x[3] and
+            int(x[0]) in {int(y[0]) for y in ls if len(y) > 4 and y[2] == "CTL1"})]
         for name in ("node1.log", "node2.log", "node2.r1.log", "node3.log", "node4.log", "medium.log"):
             check(quiet(_lines(da, name)) == quiet(_lines(db, name)), f"{name} differs with the measurement requests")
+        acks = [int(x[0]) for x in n1 if x[2] == "MOP1" and '"type":"ack"' in " ".join(x)]
+        check(acks == [2000000], f"node 1's MOP setting applied at 2 s, not at a measurement request ({acks})")
         with open(os.path.join(da, "power.json")) as f:
             pa = json.load(f)
         with open(os.path.join(db, "power.json")) as f:
