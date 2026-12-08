@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SIM = os.path.normpath(os.path.join(HERE, '..'))
 TEST_STACK = os.path.join(HERE, 'test_stack')
 sys.path.insert(0, SIM)
-import scenario, scenario_schema, stacks  # noqa: E402
+import runlog, scenario, scenario_schema, stacks  # noqa: E402
 
 FAILS = []
 F = scenario.FORMAT
@@ -82,6 +82,14 @@ def test_core():
           'a stack that is not a name is refused by the schema')
     sch = scenario.schema()
     check(sch['properties']['stack']['enum'] == ['wisun'], 'schema: the stacks installed (Wi-SUN alone)')
+    helpers = [scenario_schema.S, scenario_schema.when, scenario_schema.node_outage, scenario_schema.sel_words,
+               scenario_schema.BLOCKS, scenario_schema.NODE_EVENTS, scenario_schema.PICKS, scenario.compress_ids,
+               runlog.children, runlog.stats]
+    check(all(helpers) and scenario_schema._node_outage is scenario_schema.node_outage
+          and scenario_schema._sel_words is scenario_schema.sel_words,
+          'interface 1: the core helpers a plugin may use (§13.4), and their former names')
+    check(scenario.compress_ids([3, 1, 2, 7]) == '1-3,7' and runlog.children({1: 0, 2: 0, 0: None}) == {0: [1, 2]}
+          and runlog.stats([1, 2, 3])['n'] == 3, 'interface 1: compress_ids, children, stats')
 
 
 def test_same_as_main():

@@ -473,6 +473,21 @@ Field schemas are those of `--schema` (`type`, `title`, `description`, `x-unit`,
 
 A hook that is not the stack's item answers `stacks.NotMine`, and the driver goes on. `record["stack"]` is written for a plugin's run only (absent for Wi-SUN, as before). `sim_utils/mop_log.py` reads the logs of radio-interface clients (`if<i>.log`, `if<i>.r<k>.log`: instances, `MOP1` reports, `CTL1` answers); a plugin's reader subclasses it for its own lines.
 
+**Core helpers** (part of interface 1: a plugin may import them, and they keep their names and behaviour while `API` is 1):
+
+| Module | Helper | What it gives |
+| --- | --- | --- |
+| `scenario_schema` | `S(type, title, description, unit=None, **kw)` | a field schema (`x-unit` from `unit`; other keys as given) |
+| `scenario_schema` | `when(field, value, then, message)` | an if/then rule of the schema, with the message the user reads |
+| `scenario_schema` | `node_outage(p, sets=None, with_load=True)` | the phases of the block `node_outage` for its parameters `p`, with other measurement sets or without its load (a stack's own expansion, `Stack.expand`) |
+| `scenario_schema` | `sel_words(sel)` | a node selection in plain words (the dry run) |
+| `scenario_schema` | `BLOCKS`, `NODE_EVENTS`, `PICKS` | the core's blocks, node events and picks (read only) |
+| `scenario` | `compress_ids(ids)` | node IDs as ranges, `1-3,7` |
+| `runlog` | `children(parents)` | children per parent from a `{node: parent}` map |
+| `runlog` | `stats(values)` | `n`, `min`, `mean`, `p50`, `p95`, `max` of a list |
+
+`_node_outage` and `_sel_words`, their names before they were declared, stay as aliases. Any other name of the core may change without notice.
+
 ### 13.5 Wi-SUN
 
 `sim_utils/stacks/wisun.py`: the vocabulary of the core, and the adapter that reads the `NET1` lines and the border router's table (`sim_utils/runlog.py`), asks for them with `stats` and `tree`, and excludes or includes a switched-off node in the load. It is loaded first, always.

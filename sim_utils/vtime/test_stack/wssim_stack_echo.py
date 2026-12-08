@@ -22,7 +22,7 @@ this directory, never by default. Standard library only.
 import mop_log
 import runlog
 import stacks
-from scenario_schema import S, when, _sel_words
+from scenario_schema import S, when, sel_words
 
 API = 1
 
@@ -39,7 +39,7 @@ FRAGMENT = {
             'info': ('Ping', 'Send the command "report" to the chosen nodes', ['nodes'], ['label']),
             'text': 'ping: the nodes are sent a report command (echo test stack)',
             'rule': when('do', 'ping', {'required': ['nodes']}, 'Choose the nodes to ping'),
-            'words': lambda a: f'ping {_sel_words(a.get("nodes"))}',
+            'words': lambda a: f'ping {sel_words(a.get("nodes"))}',
         },
         'tick': {
             'info': ('Tick', 'A note of the stack in the logs (no node selection)', [], ['tick_text']),

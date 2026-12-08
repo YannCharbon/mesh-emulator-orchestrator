@@ -553,7 +553,7 @@ def _outage_back(name, nodes, max_s, sets=None):
             'end': {'is': 'formed', 'milestone': 'ready', 'fraction': 1, 'nodes': sel, 'max_s': max_s}}
 
 
-def _node_outage(p, sets=None, with_load=True):
+def node_outage(p, sets=None, with_load=True):
     """sets: the measurements (default ALL_SETS); with_load False: no load
     (a stack's own version of the block, Stack.expand)."""
     name = _outage_name(p)
@@ -572,6 +572,9 @@ def _node_outage(p, sets=None, with_load=True):
     if mode == 'off':
         return [off]
     return [off, _outage_back(name + '_on', name, max_s, sets)]
+
+
+_node_outage = node_outage    # its name before interface 1 declared it (docs/SCENARIOS.md §13.4)
 
 
 P = {   # parameters shared by the blocks
@@ -744,7 +747,7 @@ BLOCKS = {
         },
         'rules': [when('mode', 'on', {'required': ['of_step']}, 'Choose the earlier step whose nodes are switched '
                        'back on')],
-        'expand': _node_outage,
+        'expand': node_outage,
         'map': {'0/actions/0/nodes': 'nodes', '0/load/rate_of': 'capacity_phase'},
     },
     'node_failure': {
@@ -1868,7 +1871,7 @@ def _times(f):
     return {1: 'the same as', 2: 'twice', 3: 'three times'}.get(f, f'{f:g} times')
 
 
-def _sel_words(sel):
+def sel_words(sel):
     """A node selection in plain words."""
     if not isinstance(sel, dict):
         return 'the nodes'
@@ -1912,6 +1915,9 @@ def _sel_words(sel):
     return among
 
 
+_sel_words = sel_words        # its name before interface 1 declared it (docs/SCENARIOS.md §13.4)
+
+
 _OPS = {'>=': 'reaches', '>': 'exceeds', '<=': 'is at most', '<': 'falls below', '==': 'equals'}
 
 
@@ -1930,7 +1936,7 @@ def cond_words(c, start=True):
         return f'{c.get("s"):g} s after the previous step' if start else f'after {c.get("s"):g} s'
     if k == 'formed':
         if c.get('nodes'):
-            who, verb = _sel_words(c['nodes']), 'are'
+            who, verb = sel_words(c['nodes']), 'are'
         elif c.get('fraction', 1) >= 1:
             who, verb = 'every router', 'is'
         else:
@@ -1943,7 +1949,7 @@ def cond_words(c, start=True):
     if k == 'node_event':
         ev = {'joined': 'joined', 'parent_changed': 'changed parent', 'parent_lost': 'lost their parent',
               'restarted': 'restarted'}.get(c.get('event'), c.get('event'))
-        return f'when {_sel_words(c.get("nodes"))} {ev}'
+        return f'when {sel_words(c.get("nodes"))} {ev}'
     if k == 'repaired':
         return 'when the mesh is repaired' + (' end to end' if c.get('e2e') else '')
     if k in _COND_WORDS:
@@ -1977,19 +1983,19 @@ def phase_title(p):
     for a in p.get('actions') or []:
         do = a.get('do')
         if do == 'kill':
-            acts.append(f'switch off {_sel_words(a.get("nodes"))}')
+            acts.append(f'switch off {sel_words(a.get("nodes"))}')
         elif do == 'restart':
-            acts.append(f'switch back on {_sel_words(a.get("nodes"))}')
+            acts.append(f'switch back on {sel_words(a.get("nodes"))}')
         elif do == 'interferer_add':
             acts.append('add an external interferer')
         elif do == 'interferer_remove':
             acts.append('remove every interferer' if a.get('name') == 'all' else 'remove the interferer')
         elif do == 'leave':
-            acts.append(f'take {_sel_words(a.get("nodes"))} off the network (interface down)')
+            acts.append(f'take {sel_words(a.get("nodes"))} off the network (interface down)')
         elif do == 'cut_links':
-            acts.append(f'cut every link of {_sel_words(a.get("nodes"))}')
+            acts.append(f'cut every link of {sel_words(a.get("nodes"))}')
         elif do == 'degrade_links':
-            acts.append(f'weaken every link of {_sel_words(a.get("nodes"))}')
+            acts.append(f'weaken every link of {sel_words(a.get("nodes"))}')
         elif do == 'partition':
             acts.append('split the network in two')
         elif do == 'mark':
