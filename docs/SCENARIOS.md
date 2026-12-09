@@ -192,7 +192,7 @@ The milestones are those of `analyze.py`: `operational` (Wi-SUN join done) and `
 | `cut_links` | `nodes`, `peers`, `for_s` | Every link of the nodes (to `peers` only, if given) cut in both directions |
 | `partition` | `a`, `b`, `for_s` | Every link between the groups `a` and `b` cut |
 | `degrade_links` | `nodes`, `rssi_dbm`, `for_s` | Every link of the nodes at this RSSI (restored after `for_s` when `topology.txt` gives its level) |
-| `interferer_add` | `spec`, `name`, `for_s` | An external interferer from now ([MEDIUM.md](MEDIUM.md) §13.1 `SPEC`, the syntax of the controller's spectrum page), central medium |
+| `interferer_add` | `spec`, `name`, `for_s` | An external interferer from now ([MEDIUM.md](MEDIUM.md) §13.1 `SPEC`, the syntax of the controller's spectrum page), central medium. `name` (added to the SPEC as `name=`) has 1 to 31 characters without spaces or commas; the validator refuses another at `/…/name` |
 | `interferer_remove` | `name` | That interferer (or `all`) stops now |
 | `mark` | `text` | A line in the logs and the result |
 

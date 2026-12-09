@@ -1540,6 +1540,14 @@ _NUM = r'-?\d+(\.\d+)?'
 _TIME = r'\d+(\.\d+)?(us|ms|s)?'
 
 
+def interferer_name_issue(v):
+    """Why an interferer name is refused (the conductor's rule, sim_interf.c: 1 to 31 characters, no space or tab;
+    no comma, which separates the SPEC's fields), or None."""
+    if not isinstance(v, str) or not v or len(v) > 31 or re.search(r'[\s,]', v):
+        return 'name: 1 to 31 characters, no space or comma'
+    return None
+
+
 def check_interferer(spec):
     """The errors of an interferer SPEC (the server's rules: docs/MEDIUM.md
     §13.1); channels beyond the PHY's plan are accepted, as by the server."""
@@ -1604,8 +1612,8 @@ def check_interferer(spec):
             errs.append(f'{k}: a time (us, or with us, ms, s)')
         elif k == 'adj' and not all(x == 'off' or num(x, -100, 200) for x in v.split('/')):
             errs.append('adj: DB/DB/... (or off)')
-        elif k == 'name' and (not v or ' ' in v or len(v) > 31):
-            errs.append('name: 1 to 31 characters, no space')
+        elif k == 'name' and interferer_name_issue(v):
+            errs.append(interferer_name_issue(v))
     if 'chan' not in seen:
         errs.append('needs chan=')
     if not has_level:
@@ -1699,6 +1707,12 @@ def _semantic(doc, errs):
             if a.get('do') == 'interferer_add' and isinstance(a.get('spec'), str):
                 for m in check_interferer(a['spec']):
                     errs.append({'path': ap + '/spec', 'message': m})
+                # The driver appends the action's name to the SPEC (name=...): the conductor's rule applies to it.
+                if 'name' in a and 'name=' not in a['spec'] and (m := interferer_name_issue(a['name'])):
+                    errs.append({'path': ap + '/name', 'message': m})
+            if a.get('do') == 'interferer_remove' and 'name' in a and a['name'] != 'all' \
+                    and (m := interferer_name_issue(a['name'])):
+                errs.append({'path': ap + '/name', 'message': m})
             for f in ('nodes', 'peers', 'a', 'b'):
                 if f in a:
                     sel(a[f], f'{ap}/{f}', p.get('x_block') == 'node_outage')
