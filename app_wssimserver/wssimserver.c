@@ -308,6 +308,11 @@ static void graph_dump_to_file(struct ctxt *ctxt, char * file_path)
     fclose(f);
 }
 
+// Virtual time: the default bounds against a client that floods the conductor
+// (--vtime-max-msgs, --vtime-max-queue; docs/VIRTUAL_TIME.md §3)
+#define VT_MAX_MSGS_DEFAULT 100000
+#define VT_MAX_QUEUE_DEFAULT 4000000
+
 void print_help(FILE *stream, int exit_code) {
     fprintf(stream, "broadcast server to create networks of wshwsim\n");
     fprintf(stream, "\n");
@@ -349,6 +354,11 @@ void print_help(FILE *stream, int exit_code) {
     fprintf(stream, "                            medium; docs/SCENARIOS.md)\n");
     fprintf(stream, "  --vtime-frames=FILE       virtual time: write every frame sent (time us, sender, channel,\n");
     fprintf(stream, "                            PSDU in hex) to FILE\n");
+    fprintf(stream, "  --vtime-max-msgs=N        virtual time: stop the run (status 1) if a node sends more than\n");
+    fprintf(stream, "                            N messages at one virtual time, \"xi\" left out (%d; 0: no bound)\n",
+            VT_MAX_MSGS_DEFAULT);
+    fprintf(stream, "  --vtime-max-queue=N       virtual time: stop the run (status 1) if more than N events are\n");
+    fprintf(stream, "                            queued (%d; 0: no bound)\n", VT_MAX_QUEUE_DEFAULT);
     fprintf(stream, "  --power=PROFILE           virtual time: record power, every node with this profile\n");
     fprintf(stream, "                            (docs/POWER_MODEL.md)\n");
     fprintf(stream, "  --power-node=IDS:PROFILE  another profile for these nodes (3, 2-5, 1,4); repeatable\n");
@@ -433,6 +443,8 @@ enum {
     OPT_VTIME_CONTROL,
     OPT_VTIME_LINK,
     OPT_VTIME_DROP,
+    OPT_VTIME_MAX_MSGS,
+    OPT_VTIME_MAX_QUEUE,
     OPT_MEDIUM,
     OPT_MEDIUM_TX_REF,
     OPT_MEDIUM_TX_MAX,
@@ -502,6 +514,13 @@ static bool vt_uncharged;                       // this wake only answers measur
 static pid_t ctl_owner;                         // the server process (not a child of it)
 #define SIM_CTL_TEXT_MAX 65000                  // longest "xL" text (app_wshwsim/sl_rf_driver.c reads up to 64 KiB)
 static FILE *vt_frames_file;
+// Bounds against a client that floods the conductor (docs/VIRTUAL_TIME.md §3):
+// messages from one node at one virtual time, and events in the queue; 0
+// means no bound
+static uint64_t vt_max_msgs = VT_MAX_MSGS_DEFAULT;     // --vtime-max-msgs
+static uint64_t vt_max_queue = VT_MAX_QUEUE_DEFAULT;   // --vtime-max-queue
+static const char *vt_guard_reason;                    // the bound that stopped the run
+static bool vt_guard_given;
 
 static uint64_t seconds_to_us(const char *opt, const char *str)
 {
@@ -663,6 +682,8 @@ void parse_commandline(struct ctxt *ctxt, int argc, char *argv[])
         { "vtime-control", required_argument, 0, OPT_VTIME_CONTROL },
         { "vtime-link", required_argument, 0, OPT_VTIME_LINK },
         { "vtime-drop", required_argument, 0, OPT_VTIME_DROP },
+        { "vtime-max-msgs", required_argument, 0, OPT_VTIME_MAX_MSGS },
+        { "vtime-max-queue", required_argument, 0, OPT_VTIME_MAX_QUEUE },
         { "medium", required_argument, 0, OPT_MEDIUM },
         { "medium-tx-ref", required_argument, 0, OPT_MEDIUM_TX_REF },
         { "medium-tx-max", required_argument, 0, OPT_MEDIUM_TX_MAX },
@@ -940,6 +961,19 @@ void parse_commandline(struct ctxt *ctxt, int argc, char *argv[])
             case OPT_VTIME_FRAMES:
                 vt_frames_path = optarg;
                 break;
+            case OPT_VTIME_MAX_MSGS:
+            case OPT_VTIME_MAX_QUEUE: {
+                const char *name = opt == OPT_VTIME_MAX_MSGS ? "--vtime-max-msgs" : "--vtime-max-queue";
+                unsigned long long v;
+
+                errno = 0;
+                v = strtoull(optarg, &end, 0);
+                FATAL_ON(!*optarg || *end || *optarg == '-' || errno, 1,
+                         "%s: expected a number (0: no bound): %s", name, optarg);
+                *(opt == OPT_VTIME_MAX_MSGS ? &vt_max_msgs : &vt_max_queue) = v;
+                vt_guard_given = true;
+                break;
+            }
             case OPT_MEDIUM:
                 med_set_mode(optarg);
                 break;
@@ -1023,6 +1057,7 @@ void parse_commandline(struct ctxt *ctxt, int argc, char *argv[])
     FATAL_ON(ctxt->has_vtime_end && !ctxt->vtime_nodes, 1, "--vtime-end needs --vtime");
     FATAL_ON(pwr_enabled() && !ctxt->vtime_nodes, 1, "--power needs --vtime");
     FATAL_ON((drift_specs_n || drift_random_ppb) && !ctxt->vtime_nodes, 1, "--drift needs --vtime");
+    FATAL_ON(vt_guard_given && !ctxt->vtime_nodes, 1, "--vtime-max-msgs and --vtime-max-queue need --vtime");
     FATAL_ON((vt_ctls_n || vt_frames_path || vt_drops_n) && !ctxt->vtime_nodes, 1,
              "--vtime-kill, --vtime-start, --vtime-power-up, --vtime-cut, --vtime-link and --vtime-frames need --vtime");
     FATAL_ON(med_options_given() && !ctxt->vtime_nodes, 1, "a medium option (--medium or --medium-*, e.g. --medium-loss) needs --vtime");
@@ -1373,6 +1408,8 @@ static uint64_t vt_deadline_seq[MAX_NODES];
 static int vt_nodes[MAX_NODES];                 // connected node IDs, ascending
 static int vt_num_nodes;
 static uint64_t vt_now;                         // time of the last wake
+static uint64_t vt_msgs_t1[MAX_NODES];          // virtual time + 1 of the node's messages counted (0: none)
+static uint64_t vt_msgs_n[MAX_NODES];           // its messages at that time, its "xi" left out
 static uint64_t vt_wakes, vt_frames_in, vt_frames_out;
 static uint64_t vt_cut[MAX_NODES][MAX_NODES / 64]; // vt_cut[dst]: senders it no longer hears
 static uint64_t vt_verdicts_out, vt_senses, vt_sniffs_in, vt_sniff_results_out;
@@ -1727,7 +1764,22 @@ static int vt_read_until_idle(struct ctxt *ctxt, int node)
     const struct nsim_idle *idle = (const struct nsim_idle *)buf;
     ssize_t len;
 
+    if (vt_msgs_t1[node] != vt_now + 1) {
+        vt_msgs_t1[node] = vt_now + 1;
+        vt_msgs_n[node] = 0;
+    }
     for (;;) {
+        // A node that sends without end at one time (a loop that does not
+        // wait for virtual time), or that fills the queue, would make the
+        // server grow without bound: the run stops instead (§3)
+        if (vt_max_queue && vt_heap_len > vt_max_queue) {
+            WARN("virtual time: more than %llu events queued (--vtime-max-queue) at %llu us, node %d running "
+                 "(%llu messages from it at this time): run stopped", (unsigned long long)vt_max_queue,
+                 (unsigned long long)vt_now, node, (unsigned long long)vt_msgs_n[node]);
+            vt_guard_reason = "event queue limit";
+            conn_close(slot_of_node[node]);     // it may still be sending: not drained at the end
+            return -1;
+        }
         len = recv(vt_fd(node), buf, sizeof(buf), 0);
         if (len < 0 && errno == EINTR) {
             if (stop)
@@ -1737,6 +1789,14 @@ static int vt_read_until_idle(struct ctxt *ctxt, int node)
         if (len <= 0) {
             WARN("node %d disconnected while running at %llu us: run aborted", node,
                  (unsigned long long)vt_now);
+            return -1;
+        }
+        if (!(len >= 2 && !memcmp(buf, "xi", 2)) && ++vt_msgs_n[node] > vt_max_msgs && vt_max_msgs) {
+            WARN("virtual time: node %d sent more than %llu messages at %llu us (--vtime-max-msgs): "
+                 "run stopped (%zu events queued)", node, (unsigned long long)vt_max_msgs,
+                 (unsigned long long)vt_now, vt_heap_len);
+            vt_guard_reason = "message flood";
+            conn_close(slot_of_node[node]);     // it may still be sending: not drained at the end
             return -1;
         }
         if (len >= 2 && !memcmp(buf, "xi", 2)) {
@@ -2035,13 +2095,21 @@ static void vt_quit_all(void)
             send(fds[vt_ctls[i].slot].fd, &quit, sizeof(quit), MSG_NOSIGNAL);
             conn_close(vt_ctls[i].slot);
         }
+    // Each node has 10 s to close, its messages read and dropped meanwhile:
+    // one that keeps sending does not hold the server
     for (i = 0; i < vt_num_nodes; i++) {
+        struct timespec t0, t1;
+        int left;
+
         if (!slot_of_node[vt_nodes[i]])
             continue;
         pfd.fd = vt_fd(vt_nodes[i]);
         pfd.events = POLLIN;
+        clock_gettime(CLOCK_MONOTONIC, &t0);
         for (;;) {
-            if (poll(&pfd, 1, 10000) <= 0) {
+            clock_gettime(CLOCK_MONOTONIC, &t1);
+            left = 10000 - (int)((t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000);
+            if (left <= 0 || poll(&pfd, 1, left) <= 0) {
                 open++;
                 break;
             }
@@ -2624,6 +2692,12 @@ static int ctl_pause(struct ctxt *ctxt, struct nsim_welcome *welcome)
     }
 }
 
+// Why a run stopped when a node's run failed
+static const char *vt_fail_reason(void)
+{
+    return stop ? "interrupted" : vt_guard_reason ? vt_guard_reason : "a node failed";
+}
+
 static int vt_run(struct ctxt *ctxt)
 {
     struct nsim_welcome welcome = { .magic = "xw", .version = NSIM_PROTO_VERSION, .seed = 1 };
@@ -2707,7 +2781,7 @@ static int vt_run(struct ctxt *ctxt)
             INFO("virtual time: node %d clock drift %+.3f ppm", node, welcome.drift_ppb / 1000.0);
         if (vt_welcome(node, &welcome) || vt_read_until_idle(ctxt, node)) {
             status = stop ? 0 : 1;
-            reason = stop ? "interrupted" : "a node failed";
+            reason = vt_fail_reason();
             goto out;
         }
     }
@@ -2747,7 +2821,7 @@ static int vt_run(struct ctxt *ctxt)
                     break;
                 }
                 if (r < 0) {
-                    reason = stop ? "interrupted" : "a node failed";
+                    reason = vt_fail_reason();
                     status = stop ? 0 : 1;
                     break;
                 }
@@ -2757,7 +2831,7 @@ static int vt_run(struct ctxt *ctxt)
         if (vt_ctls_next < vt_ctls_n && (!vt_heap_len || vt_ctls[vt_ctls_next].t <= vt_heap[0].t) &&
             !(ctxt->has_vtime_end && vt_ctls[vt_ctls_next].t > ctxt->vtime_end_us)) {
             if (vt_ctl_run(ctxt, &vt_ctls[vt_ctls_next++], &welcome)) {
-                reason = stop ? "interrupted" : "a node failed";
+                reason = vt_fail_reason();
                 status = stop ? 0 : 1;
                 break;
             }
@@ -2786,7 +2860,7 @@ static int vt_run(struct ctxt *ctxt)
             same_time = 1;
         }
         if (vt_wake(ctxt, node, t)) {
-            reason = stop ? "interrupted" : "a node failed";
+            reason = vt_fail_reason();
             status = stop ? 0 : 1;
             break;
         }

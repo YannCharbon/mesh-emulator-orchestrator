@@ -1071,6 +1071,51 @@ def test_sniff_report_in_window():
     check("radio interface:" not in out, f"server log: {out[-1500:]}")
 
 
+def flood(name, opts, magic):
+    """One client sends "xn" without end at time 0 (a loop that does not wait
+    for virtual time). Returns the server's exit status, its log, its peak RSS
+    in MB and the number of messages the client sent before its connection
+    was closed."""
+    sys.path.insert(0, HERE)
+    import ref_client as rc
+    srv, sock, log, lf = raw_server(name, 1, opts, end="1")
+    n = RawNode(rc, sock, 1)
+    n.welcome()
+    n.report(rc.LISTEN)
+    sent = 0
+    try:
+        while sent < 10**7:
+            n.sniff(0, 1000, sent & 0xffff, rc.OFF)
+            sent += 1
+    except OSError:
+        pass
+    n.s.close()
+    _, st, ru = os.wait4(srv.pid, 0)
+    srv.returncode = os.waitstatus_to_exitcode(st)
+    lf.close()
+    with open(log) as f:
+        out = f.read()
+    check(magic in out, f"server log: {out[-1500:]}")
+    return srv.returncode, out, ru.ru_maxrss / 1024, sent
+
+
+def test_flood():
+    """docs/VIRTUAL_TIME.md §3: a client that floods the server stops the run
+    with exit status 1 and the node, time and bound in the log, its memory
+    bounded: more than --vtime-max-msgs messages at one time (default
+    100 000), or with that bound off, more than --vtime-max-queue events."""
+    rc_, out, mb, sent = flood("flood_msgs", [], "node 1 sent more than 100000 messages at 0 us (--vtime-max-msgs)")
+    check(rc_ == 1 and "virtual time: end (message flood)" in out and sent < 10**7,
+          f"status {rc_}, {sent} sent: {out[-1500:]}")
+    check(mb < 64, f"server peak RSS {mb:.0f} MB")
+    print(f"     message bound: stopped after {sent} messages sent, server peak RSS {mb:.1f} MB")
+    rc_, out, mb, sent = flood("flood_queue", ["--vtime-max-msgs=0", "--vtime-max-queue=20000"],
+                               "more than 20000 events queued (--vtime-max-queue) at 0 us, node 1 running")
+    check(rc_ == 1 and "virtual time: end (event queue limit)" in out and sent < 10**7,
+          f"status {rc_}, {sent} sent: {out[-1500:]}")
+    print(f"     queue bound: stopped after {sent} messages sent, server peak RSS {mb:.1f} MB")
+
+
 def mop_lines(r, nid, typ):
     """The MOP1 messages of this type in node nid's log, with their virtual µs."""
     out = []

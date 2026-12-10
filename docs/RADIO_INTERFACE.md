@@ -247,7 +247,7 @@ A control message comes from the scenario driver's control socket (`wssimserver 
 - Until the client's `"xi"`, nothing else happens in the network. Frames the client sends during its run start at the current time.
 - A deadline earlier than the current time is moved to the current time, with a warning in the server's log. A deadline equal to the current time wakes the node again at that time, after the nodes with lower IDs that are due then.
 - A node with no deadline (`NEVER`) is woken only by messages.
-- If more than 100 000 wakes follow one another without time advancing, the server stops the run with an error.
+- If more than 100 000 wakes follow one another without time advancing, the server stops the run with an error. So it does if a client sends more than 100 000 messages at one time (`--vtime-max-msgs`) or more than 4 million events are queued (`--vtime-max-queue`): a client loop that does not wait for virtual time cannot make the server's memory grow without bound (`docs/VIRTUAL_TIME.md` §3).
 - The run ends at `--vtime-end` (the first event after that time is not served), or when no event is left.
 
 ### 5.2 Within a wake
@@ -432,6 +432,7 @@ Links are given in dBm, the received power at the receiver. Their values are dir
 | Any other unknown message | drops it; warning |
 | Deadline in the past | moves it to the current time; warning |
 | More than 100 000 wakes without time advancing | stops the run; exit status 1 |
+| More than `--vtime-max-msgs` (100 000) messages from one node at one time, or more than `--vtime-max-queue` (4 million) events queued | stops the run; closes that node's connection; warning with the node and the time; exit status 1 |
 
 A client should treat any message it does not expect as a fatal error, and exit when the server closes the connection.
 

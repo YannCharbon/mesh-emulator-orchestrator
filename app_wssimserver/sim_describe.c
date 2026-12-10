@@ -68,6 +68,10 @@ static const struct desc descs[] = {
       "Frames from SRC with this MAC sequence number are not delivered to DST between FROM and TO s" },
     { "vtime-frames", "vtime", "FILE", "file", NULL, NULL, N, "vtime", "VIRTUAL_TIME.md",
       "Write every frame sent (time us, sender, channel, PSDU in hex) to FILE" },
+    { "vtime-max-msgs", "vtime", "N", "int", NULL, "100000", N, "vtime", "VIRTUAL_TIME.md §3",
+      "Stop the run (status 1) if a node sends more than N messages at one virtual time, \"xi\" left out (0: no bound)" },
+    { "vtime-max-queue", "vtime", "N", "int", NULL, "4000000", N, "vtime", "VIRTUAL_TIME.md §3",
+      "Stop the run (status 1) if more than N events are queued (0: no bound)" },
     // Power
     { "power", "power", "PROFILE", "file", NULL, NULL, N, "vtime", "POWER_MODEL.md",
       "Record power, every node with this profile" },

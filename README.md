@@ -219,7 +219,7 @@ WSSIM_SEED=7 wssimserver --vtime=15 --vtime-end=300 -g 0-2 ... /tmp/vt_socket
 - `--vtime=N`: the number of nodes. Nodes start in any order; the run starts when all N said hello. A node without the virtual-time flag is refused (and a node with it is refused without `--vtime`).
 - `--vtime-end=SECONDS`: the run ends at this virtual time. Without it, it ends when no event is left, or on SIGINT/SIGTERM.
 - `WSSIM_SEED` (default 1) is read by the server and sent to the nodes, for the loss draws and the stack's random source.
-- At the end, the server logs the virtual time reached, the number of wakes and frames, the wall time and the wall seconds per simulated second. It exits 1 if a node disconnects during the run or if more than 100 000 wakes happen at one virtual time.
+- At the end, the server logs the virtual time reached, the number of wakes and frames, the wall time and the wall seconds per simulated second. It exits 1 if a node disconnects during the run, if more than 100 000 wakes happen at one virtual time, or if a node floods it (`--vtime-max-msgs`, `--vtime-max-queue`: `docs/VIRTUAL_TIME.md` §3).
 - `sim_utils/vtime/test_conductor.py <wssimserver>` tests the conductor with fake nodes (`sim_utils/vtime/fake_node.py`), on its own socket and with a renamed copy of the binary.
 
 ### Run with python orchestrator
