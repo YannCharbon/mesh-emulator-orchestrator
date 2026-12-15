@@ -664,8 +664,11 @@ class Driver:
             par, dep, ch = self.topology()
             before = dict(par)
             if do in ('kill', 'restart'):
+                # restart: a node switched off goes back on (no second kill, which would open
+                # another off interval and leave the first one open); a running one is reset
                 for n in nodes:
-                    self._kill(n)
+                    if not (do == 'restart' and n in self.killed):
+                        self._kill(n)
                 if do == 'restart':
                     for n in nodes:
                         self._start(n)
