@@ -51,9 +51,10 @@ def run_links(d):
     except OSError:
         return LINKS, 'dag_simple'
     links = set()
-    for e in txt.split():
-        if e.startswith('#'):
-            continue
+    # one entry per line; blank lines and '#' comments skipped (sim_utils/vtime/README.md,
+    # "Topology files"); a line may also hold several entries separated by spaces
+    entries = [e for line in txt.splitlines() if not line.lstrip().startswith('#') for e in line.split()]
+    for e in entries:
         # wssimserver -g syntax: a group of IDs and ranges, all linked together
         group = set()
         for part in e.split(':')[0].split(','):
