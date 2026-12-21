@@ -97,7 +97,7 @@ Remove the time and random leaks outside the port, without changing behaviour:
 
 - `sl_rf_driver.c`: `rf_get_timestamp()` returns `ns_port_time_us()`; `get_sys_time_ms()` is removed; the FHSS-state thread (`set_fhss_status`) becomes a poll hook (`ns_port_add_poll_hook()`) that sets `fhss_on` once `fhss_synch_global_state_get()` is true, and is never cleared again.
 - `wsbr_mac.c`, `wsbr_fhss_mac.c`: `ns_port_time_us()`.
-- `wsbr.c`, `wsrouter.c` log file, `multicast_helper.c`, the MQTT timer (`MQTTMbed.c`): `ns_port_time_wall_s()` / `ns_port_time_us()`.
+- `wsbr.c`, `wsrouter.c` log file, `multicast_helper.c`, the MQTT timer (`MQTTMbed.c`, since removed with the unused MQTT client): `ns_port_time_wall_s()` / `ns_port_time_us()`.
 - mbedTLS: `MBEDTLS_NO_PLATFORM_ENTROPY` in `examples/mbedtls-config.h`, and `NANOSTACK_TLS_STRONG_PORT_ENTROPY=ON` in this repo's build, so all TLS randomness comes from `ns_port_random_bytes()`.
 
 Gate: `dag_simple`, 5 split and 5 in-process runs (`sim_utils/migration/headless_run.sh`, 300 s), compared with the EM1 figures (split 64/70 routers ready, median 154 s; in-process 65/70, 154 s) with `analyze.py`; no parent outside the topology.

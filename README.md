@@ -1,4 +1,4 @@
-# Wi-SUN MBED SIM (TCP, MQTT and FHSS ready)
+# Wi-SUN MBED SIM (TCP and FHSS ready)
 
 * You need mbedtls for this repo.
 * See license before fork/copy.
@@ -255,5 +255,5 @@ FHSS timing is working well, channel hopping is OFF at the start, but gets ON af
 1. Simulator by [SiLabs](https://github.com/SiliconLabs/wisun-br-linux) (version 1.2)
 2. TCP re-add by [Eric](https://github.com/ercclpn)
 3. FHSS MAC and all related functions and modifications added and applied by Mahboob Karimian
-4. MQTT adaptation to work with timers by Mahboob Karimian ([source](https://github.com/eclipse/paho.mqtt.embedded-c))
+4. MQTT adaptation to work with timers by Mahboob Karimian ([source](https://github.com/eclipse/paho.mqtt.embedded-c)); the MQTT client, which no program used, is no longer part of this repository
 5. RF driver added by Mahboob Karimian inspired by EFR32 driver implementation (private) by [Yann Charbon](https://github.com/YannCharbon), and open source S2LP RF driver by STM

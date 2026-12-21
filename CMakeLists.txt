@@ -154,32 +154,12 @@ add_executable(wsbrd
     app_wsbrd/commandline.c
     app_wsbrd/os_whiteboard.c
     app_wsbrd/mbedtls_config_check.c
-    application_protocols/mqtt/MQTTClient-C/src/MQTTClient.c
-    #application_protocols/mqtt/MQTTClient-C/src/linux/MQTTLinux.c
-    application_protocols/mqtt/MQTTClient-C/src/mbed/MQTTMbed.c
-    application_protocols/mqtt/MQTTPacket/src/MQTTPacket.c
-    application_protocols/mqtt/MQTTPacket/src/MQTTConnectClient.c
-    application_protocols/mqtt/MQTTPacket/src/MQTTConnectServer.c
-    application_protocols/mqtt/MQTTPacket/src/MQTTDeserializePublish.c
-    application_protocols/mqtt/MQTTPacket/src/MQTTFormat.c
-    application_protocols/mqtt/MQTTPacket/src/MQTTSerializePublish.c
-    application_protocols/mqtt/MQTTPacket/src/MQTTDeserializePublish.c
-    application_protocols/mqtt/MQTTPacket/src/MQTTSubscribeClient.c
-    application_protocols/mqtt/MQTTPacket/src/MQTTSubscribeServer.c
-    application_protocols/mqtt/MQTTPacket/src/MQTTUnsubscribeClient.c
-    application_protocols/mqtt/MQTTPacket/src/MQTTUnsubscribeServer.c
     common/bus_uart.c
     common/spinel_buffer.c
 )
 target_include_directories(wsbrd PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
-    application_protocols/mqtt/MQTTClient-C/src/
-    application_protocols/mqtt/MQTTClient-C/src/linux/
-    application_protocols/mqtt/MQTTClient-C/src/mbed/
-    application_protocols/mqtt/MQTTPacket/
 )
-target_compile_definitions(wsbrd PRIVATE MQTTCLIENT_PLATFORM_HEADER=MQTTMbed.h)
-#add_compile_definitions(MQTT_TASK)
 target_compile_definitions(wsbrd PRIVATE EXTRA_DEBUG_INFO)
 target_link_libraries(wsbrd PRIVATE nanostack_ws_border_router)
 target_link_libraries(wsbrd PRIVATE Threads::Threads m)
@@ -226,31 +206,12 @@ if(COMPILE_SIMULATION_TOOLS)
         app_wsbrd/wsbr_fhss_net.c
         app_wsbrd/commandline.c
         app_wsbrd/named_values.c
-        application_protocols/mqtt/MQTTClient-C/src/MQTTClient.c
-        #application_protocols/mqtt/MQTTClient-C/src/linux/MQTTLinux.c
-        application_protocols/mqtt/MQTTClient-C/src/mbed/MQTTMbed.c
-        application_protocols/mqtt/MQTTPacket/src/MQTTPacket.c
-        application_protocols/mqtt/MQTTPacket/src/MQTTConnectClient.c
-        application_protocols/mqtt/MQTTPacket/src/MQTTConnectServer.c
-        application_protocols/mqtt/MQTTPacket/src/MQTTDeserializePublish.c
-        application_protocols/mqtt/MQTTPacket/src/MQTTFormat.c
-        application_protocols/mqtt/MQTTPacket/src/MQTTSerializePublish.c
-        application_protocols/mqtt/MQTTPacket/src/MQTTDeserializePublish.c
-        application_protocols/mqtt/MQTTPacket/src/MQTTSubscribeClient.c
-        application_protocols/mqtt/MQTTPacket/src/MQTTSubscribeServer.c
-        application_protocols/mqtt/MQTTPacket/src/MQTTUnsubscribeClient.c
-        application_protocols/mqtt/MQTTPacket/src/MQTTUnsubscribeServer.c
         common/bus_uart.c
         common/spinel_buffer.c
     )
     target_include_directories(wsnode PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
-        application_protocols/mqtt/MQTTClient-C/src/
-        application_protocols/mqtt/MQTTClient-C/src/linux/
-        application_protocols/mqtt/MQTTClient-C/src/mbed/
-        application_protocols/mqtt/MQTTPacket/
     )
-    target_compile_definitions(wsnode PRIVATE MQTTCLIENT_PLATFORM_HEADER=MQTTMbed.h)
     # target_compile_definitions(wsnode PRIVATE EXTRA_DEBUG_INFO)
     target_link_libraries(wsnode PRIVATE nanostack_ws_router)
     target_link_libraries(wsnode PRIVATE Threads::Threads m)
@@ -316,18 +277,6 @@ if(COMPILE_SIMULATION_TOOLS)
             app_wsbrd/net_stats.c
             app_wsbrd/commandline.c
             app_wsbrd/named_values.c
-            application_protocols/mqtt/MQTTClient-C/src/MQTTClient.c
-            application_protocols/mqtt/MQTTClient-C/src/mbed/MQTTMbed.c
-            application_protocols/mqtt/MQTTPacket/src/MQTTPacket.c
-            application_protocols/mqtt/MQTTPacket/src/MQTTConnectClient.c
-            application_protocols/mqtt/MQTTPacket/src/MQTTConnectServer.c
-            application_protocols/mqtt/MQTTPacket/src/MQTTDeserializePublish.c
-            application_protocols/mqtt/MQTTPacket/src/MQTTFormat.c
-            application_protocols/mqtt/MQTTPacket/src/MQTTSerializePublish.c
-            application_protocols/mqtt/MQTTPacket/src/MQTTSubscribeClient.c
-            application_protocols/mqtt/MQTTPacket/src/MQTTSubscribeServer.c
-            application_protocols/mqtt/MQTTPacket/src/MQTTUnsubscribeClient.c
-            application_protocols/mqtt/MQTTPacket/src/MQTTUnsubscribeServer.c
             app_wshwsim/sl_rf_driver.c
             app_wshwsim/sl_rf_neighbors.c
             app_wshwsim/sl_rf_inproc.c
@@ -338,12 +287,8 @@ if(COMPILE_SIMULATION_TOOLS)
             ${CMAKE_CURRENT_SOURCE_DIR}
             app_wshwsim/
             app_wssimserver/
-            application_protocols/mqtt/MQTTClient-C/src/
-            application_protocols/mqtt/MQTTClient-C/src/linux/
-            application_protocols/mqtt/MQTTClient-C/src/mbed/
-            application_protocols/mqtt/MQTTPacket/
         )
-        target_compile_definitions(${variant} PRIVATE MAC_INPROCESS MQTTCLIENT_PLATFORM_HEADER=MQTTMbed.h)
+        target_compile_definitions(${variant} PRIVATE MAC_INPROCESS)
         target_link_libraries(${variant} PRIVATE ${nslib} nanostack_rcp_inproc m util Threads::Threads
                               MbedTLS::mbedtls MbedTLS::mbedcrypto MbedTLS::mbedx509)
         # sl_rf_inproc.c keeps the neighbour list the CCA uses.
