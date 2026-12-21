@@ -1,5 +1,17 @@
 # Migration from wisun-mbed-simulator
 
+> **Historical record.** This file describes the 1-to-1 split of October 2026
+> and the checks made then; its statements are as of their dates. Since then:
+> the emulator is mostly run in virtual time (`sim_utils/vtime/run.sh`, used by
+> the scenario driver and the controller), where the central radio medium is the
+> default (`docs/VIRTUAL_TIME.md`, `docs/MEDIUM.md`), while the wall-clock mode
+> described here remains; virtual-time runs are deterministic for a given seed
+> (under `setarch -R`), so the FAN 1.0 non-regression compares logs byte for
+> byte once printed pointers are masked
+> (`sim_utils/migration/nonreg_dag_simple.sh`) where the equivalence below is
+> statistical; and some files named below were removed later (the Docker set,
+> the unused MQTT client in `application_protocols/`).
+
 `mesh-emulator-orchestrator` and
 [`nanostack-generic-standalone`](../nanostack-generic-standalone) together
 replace `wisun-mbed-simulator` at commit `d86eb34` (branch `main`). The goal of

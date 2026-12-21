@@ -357,8 +357,9 @@ if(COMPILE_SIMULATION_TOOLS)
 endif()
 
 # Virtual-time build (docs/VIRTUAL_TIME.md): only the in-process programs and
-# wssimserver run on the simulation port for now; the split programs follow in
-# EM3 step 2.
+# wssimserver run in virtual time. The split programs are left out of "all"
+# (ninja wsbrd wsnode wshwsim still builds them); split mode in virtual time
+# (EM3 step 2) is deferred.
 if(NANOSTACK_PORT STREQUAL "nanostack_port_sim" AND COMPILE_SIMULATION_TOOLS)
     set_target_properties(wsbrd wsnode wshwsim PROPERTIES EXCLUDE_FROM_ALL TRUE)
 endif()

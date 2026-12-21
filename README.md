@@ -1,4 +1,4 @@
-# Wi-SUN MBED SIM (TCP and FHSS ready)
+# mesh-emulator-orchestrator: a mesh network emulator (from Wi-SUN MBED SIM)
 
 * You need mbedtls for this repo.
 * See license before fork/copy.
@@ -231,9 +231,10 @@ python run_orchestrator.py
 # Run with a custom topology
 python run_orchestrator.py -g 0,1:0.71 -g 0,2:0.71 -g 1,3:0.65 ...
 ```
+The value after the colon goes to `wssimserver -g` unchanged, so it is the link's RSSI in dBm ("Topology setup" above), although the script's help calls it a link quality: the values of the default topology (0.6 to 0.99) are links at about +1 dBm, which lose practically no frame to the link's error rate.
 ### Quick simulator
 
-As Wi-SUN can be low to establish the whole mesh network, this simulator is also able to run using a 10 times faster timebase. Please checkout the `10x_faster` branch of this repository to access this feature.
+As Wi-SUN can be slow to establish the whole mesh network, the original simulator also runs with a 10 times faster timebase on its `10x_faster` branch. That branch belongs to the reference simulator (`wisun-mbed-simulator`), not to this repository. Here, virtual time ("Virtual time" above) runs much faster than real time instead.
 
 ### Wireshark
 
