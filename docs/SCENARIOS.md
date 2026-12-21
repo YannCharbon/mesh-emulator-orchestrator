@@ -466,6 +466,7 @@ Field schemas are those of `--schema` (`type`, `title`, `description`, `x-unit`,
 | `disruption_start(d, a, nodes)` | its additions to a new disruption |
 | `node_off(n)`, `node_on(n)`, `restart_cmdline(n, cmdline)` | a node switched off, started again; the command line of a fresh instance |
 | `window_metrics(..., step)`, `metric_value(m, name, top, sub)`, `net_sets`, `cond_sets(c)` | the metrics of a window (the core's sets come from `d.base_metrics`), the value of its own metrics, the sets that need fresh lines |
+| `core_metrics(m, t_from, t_to, t_eval, sets)` | the core's traffic, queue and mesh metrics that `d.base_metrics` adds to a window's metrics `m` (default: as Wi-SUN measures them, `stacks/wisun.py`) |
 | `condition(kind, c, ref_t, ctx)`, `cond_formed(c, ctx)`, `cond_event(c, ref_t, ctx)`, `repaired_detail(d, ok, n, c)` | its own conditions; the shared ones |
 | `track(refreshed)`, `finalize(d, at_end)` | the poll of the open disruptions; the close of one |
 | `late_start_not_met` | a start condition that timed out leaves its step `not_met` (Wi-SUN: `completed`) |

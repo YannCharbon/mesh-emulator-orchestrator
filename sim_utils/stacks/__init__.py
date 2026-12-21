@@ -164,6 +164,12 @@ class Adapter:
         """The metrics of a window (step: the step whose own metrics these are)."""
         return self.d.base_metrics(t_from, t_to, t_eval, sets, ctr_a, ctr_b, snap_a, snap_b)
 
+    def core_metrics(self, m, t_from, t_to, t_eval, sets):
+        """The core's traffic, queue and mesh metrics of a window, added to m
+        by d.base_metrics (default: as Wi-SUN measures them, stacks/wisun.py)."""
+        from stacks import wisun
+        wisun.core_metrics(self.d, m, t_from, t_to, t_eval, sets)
+
     def metric_value(self, m, name, top, sub):
         """A stack's metric from window metrics m (NotMine: not one of them)."""
         return NotMine

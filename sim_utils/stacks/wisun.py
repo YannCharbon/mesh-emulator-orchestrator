@@ -178,7 +178,7 @@ class WisunAdapter(stacks.Adapter):
         d['depths_after'] = {str(k): v for k, v in dep.items() if v is not None}
         t_end = d['t_s'] + d['repair_e2e_t_s'] if d.get('repair_e2e_t_s') is not None else dr.now
         nd_rep = runlog.net_delta(dr.run, d['t_s'], t_end)
-        d['churn'] = {'parent_changes': dr.parent_changes(d['t_s'], t_end),
+        d['churn'] = {'parent_changes': parent_changes(dr, d['t_s'], t_end),
                       'rpl_better_parent_counter': sum(x['parent_changes'] for x in nd_rep.values()),
                       'depth_changes': sum(1 for n in par if str(n) in d['parents_before'] and
                                            (d['depths_before'].get(str(n)) != d['depths_after'].get(str(n)))),
@@ -198,6 +198,69 @@ class WisunAdapter(stacks.Adapter):
         dr.note(f'disruption of {d["phase"]} ({d["do"]}) closed: route repair '
                 f'{d["repair_t_s"]} s, end to end {d["repair_e2e_t_s"]} s'
                 + (' (scenario ended first)' if at_end else ''))
+
+
+# The core's metrics read from the Wi-SUN nodes' lines (NET1) and packets
+# (runlog), called with the scenario driver as self: the default of the
+# adapter hook core_metrics (stacks.Adapter), for every stack.
+
+def core_metrics(self, m, t_from, t_to, t_eval, sets):
+    """The traffic, queue and mesh metrics over packets sent in [t_from, t_to), added to m."""
+    if 'traffic' in sets:
+        m['flows'] = runlog.packet_metrics(self.run, t_from, t_to, t_eval)
+    if 'queues' in sets or 'mesh' in sets:
+        nd = runlog.net_delta(self.run, t_from, t_eval)
+        routers = [n for n in nd if n != 0]
+        if 'queues' in sets:
+            cca = sum(d['mac_cca_att'] for d in nd.values())
+            qm = max(nd.items(), key=lambda kv: kv[1]['mac_q_mean'] + kv[1]['al_q_mean'], default=(None, None))
+            m['queues'] = {
+                'mean_max': (qm[1]['mac_q_mean'] + qm[1]['al_q_mean']) if qm[1] else None, 'mean_max_node': qm[0],
+                'now_max': max((d['mac_q_now'] + d['al_q_now'] for d in nd.values()), default=None),
+                'drops': sum(d['red_drop'] for d in nd.values()),
+                'retries_per_frame': runlog.retries_per_frame(nd.values()),
+                'retries': sum(d['retries'] for d in nd.values()),
+                'give_up': sum(d['give_up'] for d in nd.values()),
+                'cca_fail_rate': sum(d['mac_cca_fail'] for d in nd.values()) / cca if cca else None,
+                'per_node': {str(k): {x: (round(y, 4) if isinstance(y, float) else y) for x, y in d.items()
+                                      if x not in ('parent', 'rank', 'dag_rank')} for k, d in nd.items()},
+            }
+        if 'mesh' in sets:
+            par = {n: nd[n]['parent'] for n in routers if n not in self.killed}
+            dep = runlog.depths(par)
+            hops = [dep.get(n) for n in par]
+            ch = runlog.children(par)
+            m['mesh'] = {
+                'routers': len(par),
+                'joined_fraction': sum(1 for h in hops if h is not None) / len(par) if par else None,
+                'orphans': sum(1 for h in hops if h is None),
+                'max_hops': max((h for h in hops if h is not None), default=None),
+                'hops_histogram': {str(h): hops.count(h) for h in sorted({h for h in hops if h is not None})},
+                'max_children': max((len(v) for v in ch.values()), default=0),
+                'parent_changes': parent_changes(self, t_from, t_eval),
+                'control_messages': {k: sum(nd[n].get('ctl_' + k, 0) for n in nd) for k in ('dis', 'dio', 'dao')},
+                'parents': {str(k): v for k, v in par.items()},
+            }
+            t_tree, tree = self.run.br_tree(t_eval)
+            m['mesh']['br_table_size'] = len(tree) if t_tree is not None else None
+
+
+def parent_changes(self, t_from, t_to):
+    """Changes to a new parent seen in the NET1 samples (resolution: their
+    times), all routers."""
+    seen = 0
+    for n in self.run.routers():
+        last = None
+        for smp in self.run.nodes[n].net:
+            if smp['t'] < t_from - 1e-9 or smp['t'] > t_to + 1e-9:
+                continue
+            p = smp.get('rpl', {}).get('parent')
+            if p is None:
+                continue        # a new parent counts once, not its loss
+            if last is not None and p != last:
+                seen += 1
+            last = p
+    return seen
 
 
 class WisunStack(stacks.Stack):
