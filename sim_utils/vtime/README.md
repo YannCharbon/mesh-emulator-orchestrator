@@ -158,6 +158,7 @@ Every script of `sim_utils/` belongs to one of three classes. A supported pipeli
 | `vtime/gen_topology.py` | supported pipeline | Generated topologies; the controller names it |
 | `vtime/medium_stats.py` | supported pipeline | Statistics of the central medium (`docs/MEDIUM.md`); also used by the medium gates and `medium_lfn_suite.sh` |
 | `migration/nonreg_dag_simple.sh` | regression test | FAN 1.0 non-regression against the permanent reference runs |
+| `check_all.sh` | regression test | The non-regression, the LFN suite and the tests of the driver and of the radio interface in one command: `check_all.sh <bindir> <workdir> <outdir>` (`REFERENCE`: the reference runs) |
 | `vtime/lfn_suite.sh`, `vtime/medium_lfn_suite.sh` | regression test | The LFN suite, with the central and with the legacy medium |
 | `vtime/test_lfn_*.sh`, `vtime/test_radio_off.sh`, `vtime/test_medium_radio.sh` | regression test | The 18 LFN tests and the radio tests, run by `lfn_suite.sh` |
 | `vtime/test_conductor.py`, `vtime/test_power.py`, `vtime/test_sniff.py`, `vtime/test_propagation.py`, `vtime/test_channel.py`, `vtime/test_frame_loss.py`, `vtime/test_interf.py`, `vtime/test_floorplan.py` | regression test | Tests with fake nodes, run by `lfn_suite.sh` |
