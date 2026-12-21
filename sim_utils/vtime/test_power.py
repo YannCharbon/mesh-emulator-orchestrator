@@ -17,10 +17,8 @@ nothing, and with --power-mode; each case says which values must apply.
 """
 import json, os, socket, struct, subprocess, sys, tempfile, time
 
-HELLO = struct.Struct("=2sHHH")
-WELCOME = struct.Struct("=2sHIQiIQ")      # magic, version, flags, seed, drift_ppb, reserved, start_us
-ADVANCE = struct.Struct("=2s3HQ")
-IDLE = struct.Struct("=2s3HQ")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fake_node import HELLO, WELCOME, ADVANCE, IDLE  # noqa: E402
 RADIO = struct.Struct("=2sBbBBH")         # magic, state, tx_dbm, events, phy_mode, channel
 WAKE = struct.Struct("=2sH6H")            # magic, events, timers[tick protocol mac fhss radio other]
 NEVER = 2**64 - 1
