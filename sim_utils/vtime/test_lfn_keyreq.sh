@@ -50,8 +50,7 @@ race)   LINKS=""; DROPS=probe ;;
 txfail) LINKS="0:1:654.6:-140 0:1:665.3:-50"; DROPS=""; BACK=665.3 ;;
 *) echo "test_lfn_keyreq: CASE race or txfail" >&2; exit 2 ;;
 esac
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_lfn_keyreq: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 printf '0,1:-50\n1,2:-50\n' > "$OUT.topo"
 export NODE_OPTS_1="-o device_type=ffn -o enable_lfn=true"
 export NODE_OPTS_2="-o device_type=lfn -o enable_lfn=false"
@@ -86,7 +85,7 @@ CONF=lfn TOPO="$OUT.topo" TUN=$TUN SIM_OPTS="--drift-random=20" RESTART="1:600" 
     "$HERE/run.sh" "$BIN" "$WORK" "$OUT" 1300 > "$OUT.run" 2>&1
 RC=$?
 rm -f "$OUT.topo"
-[ $RC = 0 ] || { echo "test_lfn_keyreq: run failed ($OUT.run)"; exit 1; }
+test_run_ok
 rm -f "$OUT.run"
 
 PYTHONPATH=$HERE python3 - "$OUT" "$BACK" "$LGTK_MAX" "$CASE" <<'PY'

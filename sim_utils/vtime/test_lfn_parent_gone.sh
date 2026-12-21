@@ -33,8 +33,7 @@ MODE=${MODE:-traffic}; DUR=${DUR:-1800}; TUN=${TUN:-none}; EVENT_AT=${EVENT_AT:-
 CHANGE_MAX=${CHANGE_MAX:-300}; BR_PERIOD=${BR_PERIOD:-37}; LFN_PERIOD=${LFN_PERIOD:-53}
 JOIN_MAX=${JOIN_MAX:-300}; SIM_OPTS=${SIM_OPTS---drift-random=20}
 HERE=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_lfn_parent_gone: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 printf '0,1:-50\n0,2:-50\n1,3:-50\n2,3:-60\n' > "$OUT.topo"
 BR_ADDR=fd12:3456::1615:16ff:fe17:1819; LFN_ADDR=fd12:3456::302:304:506:3
 case $MODE in
@@ -57,7 +56,7 @@ CONF=lfn TOPO="$OUT.topo" TUN=$TUN SIM_OPTS="$SIM_OPTS" \
     "$HERE/run.sh" "$BIN" "$WORK" "$OUT" "$DUR" > "$OUT.run" 2>&1
 RC=$?
 rm -f "$OUT.topo"
-[ $RC = 0 ] || { echo "test_lfn_parent_gone: run failed ($OUT.run)"; exit 1; }
+test_run_ok
 
 PYTHONPATH=$HERE python3 - "$OUT" "$MODE" "$DUR" "$EVENT_AT" "$CHANGE_MAX" "$JOIN_MAX" <<'PY'
 import re, sys

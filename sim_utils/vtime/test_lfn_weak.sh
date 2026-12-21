@@ -44,8 +44,7 @@ SIM_OPTS=${SIM_OPTS---drift-random=20}
 # default (layered curve with fading) loses more below -100 dBm (§12.3).
 SIM_OPTS="--medium-preset=basic $SIM_OPTS"
 HERE=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_lfn_weak: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 BR_ADDR=fd12:3456::1615:16ff:fe17:1819
 one() {   # one <dir> <rssi> [LINK spec]
     echo "0,1:$2" > "$1.topo"

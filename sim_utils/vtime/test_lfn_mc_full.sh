@@ -33,8 +33,7 @@ BIN=$(realpath "$1"); WORK=$(realpath "$2"); OUT=$3
 LFNS=${LFNS:-9}; GROUPS_N=${NGROUPS:-4}; CAPACITY=${CAPACITY:-32}; DUR=${DUR:-600}; TUN=${TUN:-none}
 SIM_OPTS=${SIM_OPTS---drift-random=20}
 HERE=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_lfn_mc_full: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 : > "$OUT.topo"
 for i in $(seq 1 "$LFNS"); do
     echo "0,$i:-50" >> "$OUT.topo"
@@ -46,7 +45,7 @@ BR_OPTS="-o lfn_mc_reg_max=$CAPACITY" CONF=lfn TOPO="$OUT.topo" TUN=$TUN SIM_OPT
     "$HERE/run.sh" "$BIN" "$WORK" "$OUT" "$DUR" > "$OUT.run" 2>&1
 RC=$?
 rm -f "$OUT.topo"
-[ $RC = 0 ] || { echo "test_lfn_mc_full: run failed ($OUT.run)"; exit 1; }
+test_run_ok
 rm -f "$OUT.run"
 
 PYTHONPATH=$HERE python3 - "$OUT" "$LFNS" "$GROUPS_N" "$CAPACITY" <<'EOF'

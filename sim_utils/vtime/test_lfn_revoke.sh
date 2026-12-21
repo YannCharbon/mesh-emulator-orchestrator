@@ -32,8 +32,7 @@ DUR=${DUR:-1500}; REVOKE_AT=${REVOKE_AT:-600}; LIFETIME=${LIFETIME:-3600}; TUN=$
 BR_PERIOD=${BR_PERIOD:-37}; LFN_PERIOD=${LFN_PERIOD:-53}
 SIM_OPTS=${SIM_OPTS---drift-random=20}
 HERE=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_lfn_revoke: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 printf '0,1:-50\n0,2:-50\n' > "$OUT.topo"
 BR_ADDR=fd12:3456::1615:16ff:fe17:1819
 LFN="-o device_type=lfn -o enable_lfn=false -o lfn_lgtk_max_mismatch_s=30 -o test_udp_echo=true -o test_udp_dst=$BR_ADDR -o test_udp_period_s=$LFN_PERIOD -o test_udp_start_s=70"
@@ -45,7 +44,7 @@ CONF=lfn TOPO="$OUT.topo" TUN=$TUN SIM_OPTS="$SIM_OPTS" \
     "$HERE/run.sh" "$BIN" "$WORK" "$OUT" "$DUR" > "$OUT.run" 2>&1
 RC=$?
 rm -f "$OUT.topo"
-[ $RC = 0 ] || { echo "test_lfn_revoke: run failed ($OUT.run)"; exit 1; }
+test_run_ok
 rm -f "$OUT.run"
 
 python3 - "$OUT" "$DUR" "$REVOKE_AT" "$LIFETIME" <<'EOF'

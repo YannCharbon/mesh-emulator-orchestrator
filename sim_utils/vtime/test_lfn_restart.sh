@@ -32,8 +32,7 @@ DUR=${DUR:-1800}; TUN=${TUN:-none}; ROUTER_AT=${ROUTER_AT:-600}; LFN_AT=${LFN_AT
 RECOVER_S=${RECOVER_S:-300}; BR_PERIOD=${BR_PERIOD:-37}; LFN_PERIOD=${LFN_PERIOD:-53}
 JOIN_MAX=${JOIN_MAX:-300}; SIM_OPTS=${SIM_OPTS---drift-random=20}
 HERE=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_lfn_restart: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 printf '0,1:-50\n1,2:-50\n' > "$OUT.topo"
 BR_ADDR=fd12:3456::1615:16ff:fe17:1819
 export NODE_OPTS_1="-o device_type=ffn -o enable_lfn=true ${ROUTER_EXTRA:-}"
@@ -43,7 +42,7 @@ CONF=lfn TOPO="$OUT.topo" TUN=$TUN FRAMES=1 SIM_OPTS="$SIM_OPTS" RESTART="1:$ROU
     "$HERE/run.sh" "$BIN" "$WORK" "$OUT" "$DUR" > "$OUT.run" 2>&1
 RC=$?
 rm -f "$OUT.topo"
-[ $RC = 0 ] || { echo "test_lfn_restart: run failed ($OUT.run)"; exit 1; }
+test_run_ok
 
 PYTHONPATH=$HERE python3 - "$OUT" "$DUR" "$ROUTER_AT" "$LFN_AT" "$RECOVER_S" "$JOIN_MAX" <<'PY'
 import collections, glob, os, re, sys

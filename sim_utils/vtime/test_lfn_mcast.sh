@@ -49,8 +49,7 @@ if [ -n "${PROF:-}" ]; then
 fi
 DUR=${DUR:-${D[0]}}; TUN=${TUN:-tunvt0}; GROUP=${GROUP:-ff05::1234}
 BR_PERIOD=${BR_PERIOD:-${D[4]}}; LIFETIME_MIN=${LIFETIME_MIN:-${D[1]}}; LEAVE_AT=${LEAVE_AT:-${D[2]}}; JOIN_MAX=${JOIN_MAX:-${D[3]}}
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_lfn_mcast: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 printf '0,1:-50\n0,2:-50\n0,3:-50\n1,4:-50\n1,5:-50\n' > "$OUT.topo"
 LFN="-o device_type=lfn -o enable_lfn=false -o test_udp_echo=true $LFN_PROF -o lfn_registration_lifetime_min=$LIFETIME_MIN ${LFN_EXTRA:-}"
 export NODE_OPTS_1="-o device_type=ffn -o enable_lfn=true $PARENT_PROF ${ROUTER_EXTRA:-}"
@@ -63,14 +62,13 @@ CONF=lfn TOPO="$OUT.topo" TUN=$TUN POWER=$PROFILE SPREAD=${SPREAD:-10} SPREAD_NO
     "$HERE/run.sh" "$BIN" "$WORK" "$OUT" "$DUR" > "$OUT.run" 2>&1
 RC=$?
 rm -f "$OUT.topo"
-[ $RC = 0 ] || { echo "test_lfn_mcast: run failed ($OUT.run)"; exit 1; }
+test_run_ok
 
 PYTHONPATH=$HERE python3 - "$OUT" "$DUR" "$JOIN_MAX" "$GROUP" "$LEAVE_AT" "$LIFETIME_MIN" <<'EOF'
 import re, sys, ipaddress
-from lfn_lib import listen_interval_s, mpl_seq_of_requests, mpl_received
+from lfn_lib import listen_interval_s, mpl_seq_of_requests, mpl_received, T0
 out, dur, join_max, group, leave_at, life = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), sys.argv[4], float(sys.argv[5]), float(sys.argv[6]) * 60
 group = str(ipaddress.ip_address(group))
-T0 = 1700000000.0
 fails = []
 def check(cond, what):
     print(('ok   ' if cond else 'FAIL ') + what)

@@ -65,8 +65,7 @@ BIN=$(realpath "$1"); WORK=$(realpath "$2"); OUT=$3
 PROFILE=${4:-$WORK/examples/power/efr32fg25-lfn.ini}
 DUR=${DUR:-900}; CUT_AT=${CUT_AT:-450}; UDP_DSTS=${UDP_DSTS:-16}; UDP_GAP_MS=${UDP_GAP_MS:-60}
 HERE=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_lfn_left: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 printf '0,1:-55\n0,2:-50\n1,2:-50\n' > "$OUT/topology.in"
 BR_ADDR=fd12:3456::1615:16ff:fe17:1819
 LFN_ADDR=fd12:3456::302:304:506:2

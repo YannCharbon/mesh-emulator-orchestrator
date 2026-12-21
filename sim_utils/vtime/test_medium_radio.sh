@@ -45,8 +45,7 @@ set -u
 BIN=$1; WORK=$(realpath "$2"); OUT=$3
 DUR=${DUR:-600}
 HERE=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_medium_radio: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 printf '0,1:-60\n0,2:-60\n' > "$OUT/topology.in"
 
 TUN=none TOPO="$OUT/topology.in" LINK="0:2:400:-50" \

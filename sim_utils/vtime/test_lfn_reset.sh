@@ -41,8 +41,7 @@ lfn)    RNODE=2; RECOVER=${RECOVER:-120} ;;
 *) echo "test_lfn_reset: RESET is router or lfn" >&2; exit 2 ;;
 esac
 HERE=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_lfn_reset: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 printf '0,1:-50\n1,2:-50\n' > "$OUT.topo"
 LFN_ADDR=fd12:3456::302:304:506:2
 BR_ADDR=fd12:3456::1615:16ff:fe17:1819
@@ -54,14 +53,13 @@ CONF=lfn TOPO="$OUT.topo" TUN=$TUN FRAMES=1 SIM_OPTS="$SIM_OPTS" \
     "$HERE/run.sh" "$BIN" "$WORK" "$OUT" "$DUR" > "$OUT.run" 2>&1
 RC=$?
 rm -f "$OUT.topo"
-[ $RC = 0 ] || { echo "test_lfn_reset: run failed ($OUT.run)"; exit 1; }
+test_run_ok
 rm -f "$OUT.run"
 
 PYTHONPATH=$HERE python3 - "$OUT" "$DUR" "$RNODE" "$RESET_AT" "$RECOVER" <<'EOF'
 import re, sys
-from lfn_lib import frames, replay_drops
+from lfn_lib import frames, replay_drops, T0
 out, dur, rnode, reset_at, recover = sys.argv[1], float(sys.argv[2]), int(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5])
-T0 = 1700000000.0
 fails = []
 def check(cond, what):
     print(('ok   ' if cond else 'FAIL ') + what)

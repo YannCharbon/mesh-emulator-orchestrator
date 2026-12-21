@@ -37,8 +37,7 @@ BR_PERIOD=${BR_PERIOD:-60}; LFN_PERIOD=${LFN_PERIOD:-90}
 # interoperability changes); 600 s covers that tail
 STEADY_FROM=${STEADY_FROM:-600}; JOIN_MAX=${JOIN_MAX:-600}
 HERE=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_lfn_mesh: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 DAG=$(grep '^DAG_SIMPLE=' "$HERE/run.sh" | cut -d'"' -f2)
 LFN_EDGES="15,6:-50 15,4:-70 16,11:-50 16,8:-65 17,12:-50 17,13:-60 18,14:-50 18,10:-60 19,5:-55 19,2:-70 20,3:-55 20,0:-85 20,8:-75"
 tr ' ' '\n' <<< "$DAG $LFN_EDGES" > "$OUT.topo"
@@ -56,15 +55,14 @@ CONF=lfn TOPO="$OUT.topo" TUN=$TUN POWER=$PROFILE POWER_LOG=1 \
     "$HERE/run.sh" "$BIN" "$WORK" "$OUT" "$DUR" > "$OUT.run" 2>&1
 RC=$?
 rm -f "$OUT.topo"
-[ $RC = 0 ] || { echo "test_lfn_mesh: run failed ($OUT.run)"; exit 1; }
+test_run_ok
 
 PYTHONPATH=$HERE python3 - "$OUT" "$DUR" "$STEADY_FROM" "$JOIN_MAX" "$LFNS" "${MIN_RX:-20}" <<'EOF'
 import json, re, sys, bisect
-from lfn_lib import lfn_reception, listen_interval_s
+from lfn_lib import lfn_reception, listen_interval_s, T0
 out, dur, steady_from, join_max = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4])
 lfns = [int(x) for x in sys.argv[5].split()]
 min_rx = int(sys.argv[6])
-T0 = 1700000000.0
 fails = []
 def check(cond, what):
     print(('ok   ' if cond else 'FAIL ') + what)

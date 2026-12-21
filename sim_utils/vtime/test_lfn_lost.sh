@@ -63,8 +63,7 @@ fi
 # listen intervals): drop them for 25
 DROPWIN=$(( 25 * LI / 1000 > 120 ? 25 * LI / 1000 : 120 ))
 BR_PERIOD=${BR_PERIOD:-${P[0]}}; LFN_PERIOD=${LFN_PERIOD:-${P[1]}}
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_lfn_lost: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 BR_ADDR=fd12:3456::1615:16ff:fe17:1819
 case $MODE in
 na|na2) LFN=1; DUR=$((1200 + 3 * NAW + SETTLE)); printf '0,1:-50\n' > "$OUT/topo" ;;

@@ -45,8 +45,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 
 . "$HERE/lfn_profile.sh"
 
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_lfn_profiles: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 printf '0,1:%s\n1,2:%s\n0,3:%s\n' "$RSSI" "$RSSI" "$RSSI" > "$OUT.topo"
 lfn_addr() { printf 'fd12:3456::302:304:506:%x' "$1"; }
 BR_ADDR=fd12:3456::1615:16ff:fe17:1819
@@ -68,7 +67,7 @@ RC=$?
 wait $AWK
 rm -f "$OUT.topo" "$FIFO"
 mv "$OUT.power_lfn.txt" "$OUT/power_lfn.txt"
-[ $RC = 0 ] || { echo "test_lfn_profiles: run failed ($OUT.run)"; exit 1; }
+test_run_ok
 rm -f "$OUT.run"
 
 python3 - "$OUT" "$DUR" "$STEADY_FROM" "$JOIN_MAX" "$PROF" "$REG" "$BCI" "$BCSP" <<'EOF'

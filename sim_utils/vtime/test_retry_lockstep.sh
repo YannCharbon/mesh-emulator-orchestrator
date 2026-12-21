@@ -22,8 +22,7 @@ set -u
 BIN=$(realpath "$1"); WORK=$(realpath "$2"); OUT=$3
 HERE=$(cd "$(dirname "$0")" && pwd)
 SEEDS=${SEEDS:-1 2 3 4 5 6}; DUR=${DUR:-900}; PERIOD=${PERIOD:-5}; MAX_REPEAT=${MAX_REPEAT:-0.5}
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_retry_lockstep: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 printf '0,1:-55\n0,2:-55\n' > "$OUT/hidden2.topo"
 T0=$SECONDS
 one() {

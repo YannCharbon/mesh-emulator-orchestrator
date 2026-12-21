@@ -66,8 +66,7 @@ BR_PERIOD=${BR_PERIOD:-37}; LFN_PERIOD=${LFN_PERIOD:-53}
 STEADY_FROM=${STEADY_FROM:-300}; JOIN_MAX=${JOIN_MAX:-$( [ "${MESH:-0}" != 0 ] && echo 300 || echo 120)}; TX_POWER=${TX_POWER:-10}
 LGTK_ROTATE_AT=${LGTK_ROTATE_AT:-0}
 HERE=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_lfn_join: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 MESH=${MESH:-0}
 if [ "$MESH" != 0 ]; then
     LFN_NODE=2
@@ -104,11 +103,11 @@ CONF=lfn TOPO="$OUT.topo" TUN=$TUN POWER=$PROFILE POWER_LOG=1 \
     "$HERE/run.sh" "$BIN" "$WORK" "$OUT" "$DUR" > "$OUT.run" 2>&1
 RC=$?
 rm -f "$OUT.topo"
-[ $RC = 0 ] || { echo "test_lfn_join: run failed ($OUT.run)"; exit 1; }
+test_run_ok
 
 PYTHONPATH=$HERE python3 - "$OUT" "$DUR" "$STEADY_FROM" "$JOIN_MAX" "$LGTK_ROTATE_AT" "$BR_PERIOD" "${SILENT_AT:-0}" "$LFN_NODE" "$MESH" "$GROUP" "$MIN_RX" <<'EOF'
 import json, re, sys, bisect, ipaddress
-from lfn_lib import lfn_reception, listen_interval_s, mpl_seq_of_requests, mpl_received
+from lfn_lib import lfn_reception, listen_interval_s, mpl_seq_of_requests, mpl_received, T0
 out, dur, steady_from, join_max, rot = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5])
 traffic = int(sys.argv[6]) > 0
 silent_at = float(sys.argv[7])
@@ -116,7 +115,6 @@ lfn_node = int(sys.argv[8])
 mesh = int(sys.argv[9])
 group = str(ipaddress.ip_address(sys.argv[10]))
 min_rx = int(sys.argv[11])
-T0 = 1700000000.0
 fails = []
 def check(cond, what):
     print(('ok   ' if cond else 'FAIL ') + what)

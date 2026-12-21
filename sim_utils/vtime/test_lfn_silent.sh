@@ -32,8 +32,7 @@ PERIOD=${PERIOD:-3600}; COUNT=${COUNT:-2}; TUN=${TUN:-none}
 SIM_OPTS=${SIM_OPTS---drift-random=20}
 DUR=$((PERIOD * COUNT + 60))
 HERE=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_lfn_silent: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 printf '0,1:-50\n1,2:-50\n0,3:-50\n' > "$OUT.topo"
 lfn_addr() { printf 'fd12:3456::302:304:506:%x' "$1"; }
 LFN_OPTS="-o device_type=lfn -o enable_lfn=false -o test_udp_echo=true -o lfn_parent_check_s=0 -o lfn_parent_check_weak_s=0 -o lfn_registration_lifetime_min=5040 ${LFN_EXTRA:-}"
@@ -45,7 +44,7 @@ CONF=lfn TOPO="$OUT.topo" TUN=$TUN SIM_OPTS="$SIM_OPTS" \
     "$HERE/run.sh" "$BIN" "$WORK" "$OUT" "$DUR" > "$OUT.run" 2>&1
 RC=$?
 rm -f "$OUT.topo"
-[ $RC = 0 ] || { echo "test_lfn_silent: run failed ($OUT.run)"; exit 1; }
+test_run_ok
 rm -f "$OUT.run"
 
 python3 - "$OUT" "$DUR" "$PERIOD" <<'EOF'

@@ -36,8 +36,7 @@ JM=600; [ "${LI:-0}" -ge 300000 ] && JM=3600
 TUN=${TUN:-none}; JOIN_MAX=${JOIN_MAX:-$JM}; SIM_OPTS=${SIM_OPTS---drift-random=20}
 SILENCES=${SILENCES:-3600 10800 36000}; JOIN_REF=${JOIN_REF:-300}
 HERE=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_lfn_silence: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 printf '0,1:-50\n1,2:-50\n0,3:-50\n' > "$OUT.topo"
 AT=; t=$JOIN_REF
 for s in $SILENCES; do t=$((t + s)); AT+=" -o test_udp_at_s=$t"; done
@@ -50,7 +49,7 @@ CONF=lfn TOPO="$OUT.topo" TUN=$TUN FRAMES=1 SIM_OPTS="$SIM_OPTS" \
     "$HERE/run.sh" "$BIN" "$WORK" "$OUT" "$DUR" > "$OUT.run" 2>&1
 RC=$?
 rm -f "$OUT.topo"
-[ $RC = 0 ] || { echo "test_lfn_silence: run failed ($OUT.run)"; exit 1; }
+test_run_ok
 
 PYTHONPATH=$HERE python3 - "$OUT" "$JOIN_MAX" "$JOIN_REF $SILENCES" "${MAX_LATENCY:-}" <<'PY'
 import re, sys

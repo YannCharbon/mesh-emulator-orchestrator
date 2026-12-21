@@ -65,8 +65,7 @@ MIN_RX=${MIN_RX:-20}; DELAY_MAX=${DELAY_MAX:-60}; BACKBONE_MAX=${BACKBONE_MAX:-1
 (( LFNS < 64 )) || { echo "test_lfn_scale: at most 63 LFNs (test_udp_dst)" >&2; exit 2; }
 (( (LFNS + 1) * GAP_MS < BR_PERIOD * 1000 )) || { echo "test_lfn_scale: a round of requests must fit in BR_PERIOD" >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_lfn_scale: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 lfn_addr() { printf 'fd12:3456::302:304:506:%x' "$1"; }
 BR_ADDR=fd12:3456::1615:16ff:fe17:1819
 if [ "$SCALE" = star ]; then
@@ -92,7 +91,7 @@ BR_OPTS="$BR_T" CONF=lfn TOPO="$OUT.topo" TUN=$TUN SIM_OPTS="$SIM_OPTS" SPREAD=$
     "$HERE/run.sh" "$BIN" "$WORK" "$OUT" "$DUR" > "$OUT.run" 2>&1
 RC=$?
 rm -f "$OUT.topo"
-[ $RC = 0 ] || { echo "test_lfn_scale: run failed ($OUT.run)"; exit 1; }
+test_run_ok
 
 PYTHONPATH=$HERE python3 - "$OUT" "$SCALE" "$FIRST" "$LAST" "$DUR" "$JOIN_MAX" "$TRAFFIC_FROM" "$GROUP" "$MIN_RX" "$DELAY_MAX" "$ROUTERS" "$BACKBONE_MAX" <<'PY'
 import ipaddress, re, statistics, sys

@@ -165,7 +165,7 @@ Every script of `sim_utils/` belongs to one of three classes. A supported pipeli
 | `vtime/test_report.py`, `vtime/test_stacks.py`, `vtime/test_scenario.sh`, `vtime/test_retry_lockstep.sh`, `vtime/test_stack/wssim_stack_echo.py` | regression test | The scenario driver, its stacks, the report and the retry check; the echo stack is the public test stack (`docs/SCENARIOS.md` §13.6) |
 | `vtime/plugin_compare.sh` | regression test | Baselines of the driver's answers, saved and compared |
 | `migration/headless_run.sh`, `migration/cmp_objs.py` | regression test | The split-process checks of the migration (`MIGRATION.md`); `headless_run.sh` stops the emulator programs by name (see "Running several runs at once") |
-| `vtime/compare_logs.py`, `vtime/fake_node.py`, `vtime/lfn_lib.py`, `vtime/lfn_profile.sh`, `vtime/retry_lockstep.py` | regression test | Helpers of the tests above |
+| `vtime/compare_logs.py`, `vtime/fake_node.py`, `vtime/lfn_lib.py`, `vtime/lfn_profile.sh`, `vtime/retry_lockstep.py`, `vtime/test_common.sh` | regression test | Helpers of the tests above; `test_common.sh` holds the guards the `test_*.sh` scripts share |
 | `vtime/speed.sh` | one-off experiment | The speed item of the step 1 gate: `MIGRATION.md` (virtual time, EM3 step 1) |
 | `vtime/medium_gate_dag.sh`, `vtime/medium_gate_star.sh` | one-off experiment | The EM4 gate: `docs/MEDIUM.md` §8 |
 | `vtime/prop_building.sh` | one-off experiment | `docs/MEDIUM.md` §11.9 |

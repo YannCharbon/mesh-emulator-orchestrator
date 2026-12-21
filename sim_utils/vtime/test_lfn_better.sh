@@ -48,8 +48,7 @@ LATE=${LATE:-600}; CHECK_S=${CHECK_S:-300}; MOVE_MAX=${MOVE_MAX:-$((CHECK_S * 3 
 if [ "$EXPECT" = move ]; then BR_PERIOD=${BR_PERIOD:-13}; LFN_PERIOD=${LFN_PERIOD:-17}
 else BR_PERIOD=${BR_PERIOD:-37}; LFN_PERIOD=${LFN_PERIOD:-53}; fi
 HERE=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$OUT" && OUT=$(realpath "$OUT")
-[ -z "$(ls -A "$OUT")" ] || { echo "test_lfn_better: $OUT is not empty" >&2; exit 1; }
+. "$HERE/test_common.sh" || exit 1; test_outdir
 printf '0,1:-50\n0,2:-50\n1,3:%s\n2,3:%s\n' "$OLD_RSSI" "$NEW_RSSI" > "$OUT.topo"
 LFN_ADDR=fd12:3456::302:304:506:3
 BR_ADDR=fd12:3456::1615:16ff:fe17:1819
@@ -61,7 +60,7 @@ CONF=lfn TOPO="$OUT.topo" TUN=$TUN POWER=$PROFILE \
     "$HERE/run.sh" "$BIN" "$WORK" "$OUT" "$DUR" > "$OUT.run" 2>&1
 RC=$?
 rm -f "$OUT.topo"
-[ $RC = 0 ] || { echo "test_lfn_better: run failed ($OUT.run)"; exit 1; }
+test_run_ok
 
 PYTHONPATH=$HERE python3 - "$OUT" "$DUR" "$EXPECT" "$LATE" "$MOVE_MAX" "${MOVE_REQ:-3}" <<'EOF'
 import re, sys
