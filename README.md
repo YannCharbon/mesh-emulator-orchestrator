@@ -118,15 +118,6 @@ To do this, overall we need 7 process:
 * Note that BR process may need root access to create a tun interface, so `sudo` is used for the case of BR process and it will prompt for your password.
 * There must be different config files for Router nodes and BR. An example of this file `examples` dir. All Router nodes can use the same config file.
 
-### Run in docker
-
-It is possible to run multiple simulations in parallel. Meaning that a mesh network per docker instance. This is realized by using Docker which allows the networks to be run isolated from eachother. At the end of the simulation, the results and logs will be saved in a directory in the host, then docker container will exit and removed.
-
-First, build a docker image. For this see the `docker` directory.
-
-To run, modify the available parameters in `run_docker.bash`, and run it.
-
-
 ### Topology setup
 
 The topologies of the network are defined within the `run.sh` script. When running the script, the name of the topology must be provided. The user can easily add new topologies.
