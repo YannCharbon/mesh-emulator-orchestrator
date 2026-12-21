@@ -142,3 +142,38 @@ Measured on a 24-core PC (2026-10-27, `dag_simple`, 300 virtual seconds, 12 seed
 **Memory.** A run needs about 5 MB per node (measured: 71 MB at 15 nodes, 0.5 GB at 100, 2.5 GB at 500), so a campaign needs about `JOBS` times that. Before starting, `campaign.sh` estimates it (5 MB per node plus 20%, `MB_PER_NODE`) and compares it with the available memory minus a reserve (`RESERVE_GB`, default 4). If `JOBS` runs do not fit, it lowers `JOBS` to what fits and prints why, for example `campaign: JOBS=12 needs ~36 GB, 24 GB usable: running 6 at a time (FORCE=1 to keep 12)`. If not even one run fits, it does not start. `FORCE=1` keeps `JOBS` as given. The check is made once, at the start, and the estimate is from `dag_simple` and generated topologies: denser networks may need more.
 
 The `tunvt` devices carry no generated addresses and the same fixed link-local address, because `wsbrd` reads and logs it: with tun0's random address a run would log a different address on each device.
+
+## Classification of the scripts
+
+Every script of `sim_utils/` belongs to one of three classes. A supported pipeline script is part of how runs are made and read, by people, by the scenario driver or by the controller. A regression test is run to show that nothing changed. A one-off experiment produced a result once; the last column names the document of this repository that holds it, where there is one. The scripts stay in their folders, because they call each other by relative path.
+
+| Scripts (under `sim_utils/`) | Class | Use, or where the result is |
+| --- | --- | --- |
+| `scenario.py`, `scenario_schema.py`, `stacks/__init__.py`, `stacks/wisun.py` | supported pipeline | The scenario driver, its schema and its stacks (`docs/SCENARIOS.md`); the controller runs it |
+| `runlog.py`, `report.py`, `mop_log.py` | supported pipeline | Readers of a run and the run report (`docs/TRAFFIC_AND_REPORT.md`), used by the driver and by stack plugins |
+| `power_summary.py` | supported pipeline | Summary of the power reports (`docs/POWER_MODEL.md` §7) |
+| `migration/analyze.py` | supported pipeline | Join milestones of runs; the controller shows its command line |
+| `vtime/run.sh` | supported pipeline | One virtual-time run; used by the driver, the controller and every test below |
+| `vtime/campaign.sh`, `vtime/tun_setup.sh` | supported pipeline | Several runs at once, and the TUN devices they need |
+| `vtime/gen_topology.py` | supported pipeline | Generated topologies; the controller names it |
+| `vtime/medium_stats.py` | supported pipeline | Statistics of the central medium (`docs/MEDIUM.md`); also used by the medium gates and `medium_lfn_suite.sh` |
+| `migration/nonreg_dag_simple.sh` | regression test | FAN 1.0 non-regression against the permanent reference runs |
+| `vtime/lfn_suite.sh`, `vtime/medium_lfn_suite.sh` | regression test | The LFN suite, with the central and with the legacy medium |
+| `vtime/test_lfn_*.sh`, `vtime/test_radio_off.sh`, `vtime/test_medium_radio.sh` | regression test | The 18 LFN tests and the radio tests, run by `lfn_suite.sh` |
+| `vtime/test_conductor.py`, `vtime/test_power.py`, `vtime/test_sniff.py`, `vtime/test_propagation.py`, `vtime/test_channel.py`, `vtime/test_frame_loss.py`, `vtime/test_interf.py`, `vtime/test_floorplan.py` | regression test | Tests with fake nodes, run by `lfn_suite.sh` |
+| `vtime/determinism.sh` | regression test | Same seed, same logs (`docs/VIRTUAL_TIME.md` §7) |
+| `vtime/test_report.py`, `vtime/test_stacks.py`, `vtime/test_scenario.sh`, `vtime/test_retry_lockstep.sh`, `vtime/test_stack/wssim_stack_echo.py` | regression test | The scenario driver, its stacks, the report and the retry check; the echo stack is the public test stack (`docs/SCENARIOS.md` §13.6) |
+| `vtime/plugin_compare.sh` | regression test | Baselines of the driver's answers, saved and compared |
+| `migration/headless_run.sh`, `migration/cmp_objs.py` | regression test | The split-process checks of the migration (`MIGRATION.md`); `headless_run.sh` stops the emulator programs by name (see "Running several runs at once") |
+| `vtime/compare_logs.py`, `vtime/fake_node.py`, `vtime/lfn_lib.py`, `vtime/lfn_profile.sh`, `vtime/retry_lockstep.py` | regression test | Helpers of the tests above |
+| `vtime/speed.sh` | one-off experiment | The speed item of the step 1 gate: `MIGRATION.md` (virtual time, EM3 step 1) |
+| `vtime/medium_gate_dag.sh`, `vtime/medium_gate_star.sh` | one-off experiment | The EM4 gate: `docs/MEDIUM.md` §8 |
+| `vtime/prop_building.sh` | one-off experiment | `docs/MEDIUM.md` §11.9 |
+| `vtime/layered_fit.py` | one-off experiment | `docs/MEDIUM.md` §12.3 |
+| `vtime/demo_link_variation.py` | one-off experiment | `docs/MEDIUM.md` §12.7 |
+| `vtime/capture_fit.py`, `vtime/capture_vs_kits.py` | one-off experiment | `docs/MEDIUM.md` §13.3 and §13.7 |
+| `vtime/interf_demo.sh` | one-off experiment | `docs/MEDIUM.md` §13.6 |
+| `vtime/lfn_power_campaign.sh`, `vtime/lfn_power_formula.py` | one-off experiment | `docs/POWER_MODEL.md` §12.9 |
+| `vtime/lfn_power_breakdown.py` | one-off experiment | None in this repository |
+| `vtime/wakes_window.py` | one-off experiment | `docs/POWER_MODEL.md` §15 |
+| `vtime/lfn_kit_reference.sh` | one-off experiment | None in this repository |
