@@ -325,6 +325,18 @@ def signalled(d, sig, until, **env):
     return res
 
 
+def writing(d):
+    """The scenario has started; a record half-written, as when the signal comes between the writing and the renaming."""
+    if 'phase' not in text(d, 'scenario.log'):
+        return False
+    try:
+        with open(os.path.join(d, 'scenario_result.json.tmp'), 'x') as f:
+            f.write('{')
+    except FileExistsError:             # the driver is writing it right now
+        pass
+    return True
+
+
 def running(d):
     return 'virtual time: 15 nodes' in text(d, 'simserver.log')
 
@@ -356,7 +368,7 @@ def main():
         'no such node': lambda d: finished(d, 60, RESTART='99:10'),
         'node fails': lambda d: finished(d, 60, NODE_OPTS_3='-o no_such_key=1'),
         'TERM': lambda d: signalled(d, signal.SIGTERM, running),
-        'TERM scenario': lambda d: signalled(d, signal.SIGTERM, lambda d: 'phase' in text(d, 'scenario.log'),
+        'TERM scenario': lambda d: signalled(d, signal.SIGTERM, writing,
                                              SCENARIO=os.path.join(HERE, 'golden/scenario.json')),
         'INT': lambda d: signalled(d, signal.SIGINT, running),
         'TERM at once': lambda d: signalled(d, signal.SIGTERM, lambda d: os.path.lexists(os.path.join(d, 'examples'))),   # its traps are set

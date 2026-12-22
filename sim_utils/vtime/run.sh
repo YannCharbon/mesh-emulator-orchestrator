@@ -430,6 +430,7 @@ trap 'abort "interrupted"' INT TERM HUP
 record_end() {
 	local rc=$?
 	trap '' INT TERM HUP
+	rm -f "$OUT/scenario_result.json.tmp"    # a driver stopped while it wrote its result
 	timeout --foreground -s KILL 5 python3 "$SIMUTILS/runinfo.py" end "$OUT" $rc 2> /dev/null
 }
 trap record_end EXIT
