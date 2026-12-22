@@ -102,7 +102,9 @@ echo "channel||python3 $V/test_channel.py $BIN/wssimserver --sock /tmp/lfn_suite
 echo "frame_loss||python3 $V/test_frame_loss.py $BIN/wssimserver --sock /tmp/lfn_suite_loss_$$.sock --logdir <out>"
 echo "interf||python3 $V/test_interf.py $BIN/wssimserver --sock /tmp/lfn_suite_interf_$$.sock --logdir <out>"
 echo "floorplan||python3 $V/test_floorplan.py $BIN/wssimserver --sock /tmp/lfn_suite_fp_$$.sock --logdir <out>"
-} | { [ -n "${ONLY:-}" ] && grep -E "^[^|]*(${ONLY})" || cat; } > "$OUT/jobs.txt"
+} | { [ -n "${ONLY:-}" ] && grep -E "^[^|]*(${ONLY})" || cat; } |
+	# The longest runs first, so that none is left running alone at the end
+	awk '/^(scale_mesh|profiles|silence|mcast_eco|mesh_s)/ { print; next } { r[n++] = $0 } END { for (i = 0; i < n; i++) print r[i] }' > "$OUT/jobs.txt"
 
 run() {   # run <job line>
     local name=${1%%|*} rest=${1#*|}; local envs=${rest%%|*} cmd=${rest#*|}
