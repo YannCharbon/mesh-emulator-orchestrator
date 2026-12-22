@@ -70,6 +70,12 @@ struct sim_control {
     uint16_t length;            // bytes of text after this header
 };
 
+// "xL": a text command of a scenario driver to a Nanostack node (docs/SCENARIOS.md
+// §8), in a wake: these two bytes, then the text, no terminator. The node's
+// radio (app_wshwsim/sl_rf_driver.c) reads up to 64 KiB after a frame header.
+#define SIM_CTL_TEXT_MAGIC "xL"
+#define SIM_CTL_TEXT_MAX 65000
+
 struct sim_hello {
     char magic[2];              // "xh"
     uint16_t node_id;

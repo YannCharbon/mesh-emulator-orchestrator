@@ -887,7 +887,7 @@ void phy_rf_rx_now(void)
     len = read(g_rf_host.rf_fd, msg, sizeof(msg));
     FATAL_ON(!len, 2, "RF server has gone");
     FATAL_ON(len < 0, 2, "RF socket: %m");
-    if (len >= 2 && !memcmp(msg, "xL", 2)) {
+    if (len >= 2 && !memcmp(msg, SIM_CTL_TEXT_MAGIC, 2)) {
         if (rf_ctl_message)
             rf_ctl_message((const char *)msg + 2, len - 2);
         return;

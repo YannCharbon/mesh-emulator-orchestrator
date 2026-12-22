@@ -512,7 +512,6 @@ static FILE *ctl_in;
 static uint64_t vt_airtime_us;                  // central medium: airtime of every frame sent
 static bool vt_uncharged;                       // this wake only answers measurement requests ("ask")
 static pid_t ctl_owner;                         // the server process (not a child of it)
-#define SIM_CTL_TEXT_MAX 65000                  // longest "xL" text (app_wshwsim/sl_rf_driver.c reads up to 64 KiB)
 static FILE *vt_frames_file;
 // Bounds against a client that floods the conductor (docs/VIRTUAL_TIME.md §3):
 // messages from one node at one virtual time, and events in the queue; 0
@@ -2366,7 +2365,7 @@ static void ctl_push_text(int node, const char *text, bool ask)
 
         memcpy(f->data, &c, sizeof(c));
     } else {
-        memcpy(f->data, "xL", 2);
+        memcpy(f->data, SIM_CTL_TEXT_MAGIC, 2);
     }
     memcpy(f->data + hdr, text, n);
     // sniff = 1 marks a measurement request: its wake is not charged
