@@ -179,9 +179,11 @@ Resolved from the live topology when the action runs: the driver asks every rout
 | `all` | | Every running router |
 | `hop`, `br_children` | `hop` | The routers at that depth (`br_children`: 1) |
 | `ancestor` | `of`, `hop` | The node at that depth on the path of node `of` |
-| `storey`, `area` | `storey`, `box` [x0, y0, x1, y1] (m) | By position (`--positions`, else the run's `display/positions.txt` when a building is given for display only: the FLOOR column, else Z / 3.5 m) |
+| `storey`, `area` | `storey`, `box` [x0, y0, x1, y1] (m) | By position (`--positions`, else the run's input `display/positions.txt`, below: the FLOOR column, else Z / 3.5 m) |
 | `step` | `step` | The nodes an earlier step switched off (`kill`, `leave`, the "Switch nodes off" block) |
 | `label` | `label` | Legacy (hidden in the builder): the nodes an earlier action labelled |
+
+`<run>/display/positions.txt` is an optional input of the run: a tool that gives a building for display only, the links coming from a topology, copies the node positions there once `run.sh` has started (nothing in this repository writes it). Its format is that of `--positions` ([MEDIUM.md](MEDIUM.md) §11.1); it changes no link, and without it and `--positions` the selectors `storey` and `area` find no node.
 
 Then `pick`: `all` (default; `top` when `rank_by` is given), `top` (the `count` highest by `rank_by`), `top_fraction` (the highest `fraction` of the ranked candidates, rounded down, at least one), `above` (every candidate whose `rank_by` value is at least `value`, in its unit), `largest_subtree` or `most_children` (the worst case; `count` of them), `random` (`count`, drawn from the seed), `fraction` (drawn from the seed), `first`. The result records the nodes picked and why ("routers at hop 1, largest subtree (66: 24 below)").
 
