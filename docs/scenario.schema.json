@@ -2816,7 +2816,7 @@
      "type": "boolean",
      "title": "End to end",
      "description": "For repaired: every cut-off router must also be in the border router's routing table and, in an echoed flow, receive an echo for a packet sent after the disruption",
-     "default": false
+     "default": true
     }
    },
    "additionalProperties": false,

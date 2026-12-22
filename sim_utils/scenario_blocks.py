@@ -352,10 +352,10 @@ BLOCKS = {
             'load_fraction': S('number', 'Load', 'Share of the capacity offered', 'ratio', exclusiveMinimum=0,
                                maximum=2, default=0.5),
             'max_s': S('number', 'Time limit', 'Ends after this long at the latest', 's', minimum=1, default=600),
-            'e2e': COND_PROPS['e2e'],
+            'e2e': dict(COND_PROPS['e2e'], default=True),
         },
-        # docs/SCENARIOS.md §9; the schema gives the nodes in the description only, and for e2e the condition's default
-        'defaults': {'nodes': SEL_HOP1_WORST, 'e2e': True},
+        # docs/SCENARIOS.md §9; the schema gives the nodes in the description only
+        'defaults': {'nodes': SEL_HOP1_WORST},
         'expand': _node_failure,
         'map': {'0/actions/0/nodes': 'nodes', '0/load/rate_of': 'capacity_phase'},
     },
