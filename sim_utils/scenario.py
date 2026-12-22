@@ -1308,6 +1308,7 @@ class Driver:
         r = p['repeat']
         until = r['until']
         confirm = r.get('confirm', 2)
+        mul = r.get('mul', 1.5)
         spec = load if load not in ('keep', 'off', None) else (self.load or {}).get('spec', {})
         rec['iterations'] = []
         flow = None
@@ -1348,18 +1349,18 @@ class Driver:
                         direction = -1      # the first rate already holds: down
                         sat = its[-1]
                         self.note(f'phase {p["name"]}: the first rate already meets the condition: lowering it')
-                        rate = cur / r['mul'] if 'add_pps' not in r else max(cur - r['add_pps'], cur / 2)
+                        rate = cur / mul if 'add_pps' not in r else max(cur - r['add_pps'], cur / 2)
                         continue
                     sat = its[-1]
                     break
                 last_ok = its[-1]
-                rate = cur * r['mul'] if 'add_pps' not in r else cur + r['add_pps']
+                rate = cur * mul if 'add_pps' not in r else cur + r['add_pps']
             else:
                 if not step_ok:
                     last_ok = its[-1]
                     break
                 sat = its[-1]
-                rate = cur / r['mul'] if 'add_pps' not in r else max(cur - r['add_pps'], cur / 2)
+                rate = cur / mul if 'add_pps' not in r else max(cur - r['add_pps'], cur / 2)
         res = {'metrics': (last_ok or rec['iterations'][0])['metrics'], 'flow': flow,
                'offered_pps': (last_ok or rec['iterations'][0])['offered_pps']}
         # The capacity: the measured offered rate (the nominal one differs

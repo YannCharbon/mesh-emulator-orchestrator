@@ -230,6 +230,18 @@ L=$(grep -o "link [0-9]*-[0-9]* at [-0-9.]* dBm" "$d/simserver.log" 2>/dev/null 
 if [ "$RC" = 0 ] && [ "$L" = "2-0 -60.0 2-0 -95.0 2-1 -60.0 2-1 -95.0 2-3 -55.0 2-3 -95.0 " ]; then echo "ok   groups: links of a topology written as groups degraded, then back ($L)"
 else echo "FAIL groups: run status $RC, link levels set: $L($d.out)"; OK=1; fi
 [ "${KEEP:-0}" = 1 ] || rm -rf "$d" "$d.topo" "$d.json" "$d.out"
+# a hand-written capacity search without "mul": the default factor, 1.5, up and down
+d="$OUT/nomul"; rm -rf "$d"
+printf '%s\n' '{"format": "wssim-scenario 1", "settings": {"min_samples": 5}, "phases": [{"use": "formed", "stable_s": 20},' \
+    '{"name": "up", "load": {"flows": ["up"], "rate_pps": 0.4}, "repeat": {"max": 3, "window_s": 20, "settle_s": 5, "until": {"is": "metric", "metric": "rtt.p95_ms", "op": ">=", "value": 1e6}}},' \
+    '{"name": "down", "load": {"flows": ["up"], "rate_pps": 0.9}, "repeat": {"max": 6, "confirm": 1, "window_s": 20, "settle_s": 5, "until": {"is": "metric", "metric": "rtt.p95_ms", "op": ">=", "value": 0.001}}}]}' > "$d.json"
+WSSIM_SEED=1 TUN=none SCENARIO="$d.json" "$HERE/run.sh" "$1" "$2" "$d" > "$d.out" 2>&1; RC=$?
+R=$(python3 -c 'import json, sys
+r = json.load(open(sys.argv[1]))
+print(r["status"], *(["%.3g" % i["rate_pps"] for i in p.get("iterations", [])] for p in r["phases"][1:]))' "$d/scenario_result.json" 2>&1)
+if [ "$RC" = 0 ] && [[ $R == "completed ['0.4', '0.6', '0.9'] ['0.9', '0.6', '0.4', "* ]]; then echo "ok   repeat without mul: $R"
+else echo "FAIL repeat without mul: run status $RC, $R ($d.out)"; OK=1; fi
+[ "${KEEP:-0}" = 1 ] || rm -rf "$d" "$d.json" "$d.out"
 # refused by the validator before any run (the review's reproducer)
 printf '{"format": "wssim-scenario 1", "phases": [{"use": "probe"}, {"use": "capacity"}, {"use": "node_failure", "load_fraction": 0}]}\n' > "$OUT/bad.json"
 if python3 "$HERE/../scenario.py" --check "$OUT/bad.json" | grep -q '"/phases/2/load_fraction"'; then echo "ok   validator: load_fraction 0 refused"
