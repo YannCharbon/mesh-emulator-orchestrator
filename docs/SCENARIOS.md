@@ -234,6 +234,8 @@ The resolution of these times is `poll_s`. The `repaired` condition reads the la
 
 `scenario_result.json` is written at every step start and phase end with `status: "running"`, then at the end; `scenario_plan.json` (the dry output) at the start. `series_samples.jsonl`: one line per sample (`t_s`, `tag`, `counters`: the conductor's totals, `rx`: per receiver `[heard, collisions, ok]`), at every `report.window_s`.
 
+`scenario_plan.json` (format `wssim-scenario-plan 1`) holds, besides the steps and phases of the dry run (§10), what the file leaves to its defaults: `stack` (its identifier), `settings` and `report` (the values in force, given or default), `plots`, and `phase_defaults`: `omitted`, what a hand-written phase does without the field, and `fields`, the values of the fields left out of a `start`, `load`, `measure`, `end` or `repeat` that is given (`interval_s`: without a rate). The defaults of a condition's own fields are in the catalog (§13.3), and those of a block in its parameters; the plan shows a block's phases with them filled in.
+
 With `POWER`, `power_snap.jsonl` holds one line per snapshot (`tag`, `t_us`, per node `[id, charge_uc, mcu_uc, listen_uc, receive_uc, tx_uc, other_uc]`), at every phase's and iteration's bounds.
 
 ## 8. Control protocol (`wssimserver --vtime-control`)
@@ -399,10 +401,13 @@ The selector **`deepest`** is valid for every stack that lists it: the nodes of 
    "picks": {"first": {"title": "Lowest IDs", "fields": ["count"], "ranked": false}, ...},
    "rank_by": {...}, "metrics": {"pdr": {"unit": "ratio", "title": "...", "set": "traffic", ...}, ...},
    "measure_sets": {...}, "settings": {"parent_min_dbm": {..., "default": -80}, ...},
-   "phase_fields": ["name", "start", "actions", "load", "measure", "end", "repeat"], "top_level": [...]}}}
+   "phase_fields": ["name", "start", "actions", "load", "measure", "end", "repeat"], "phase_defaults": {"omitted": {...}, "fields": {...}},
+   "top_level": [...]}}}
 ```
 
 Field schemas are those of `--schema` (`type`, `title`, `description`, `x-unit`, `default`, `x-default`, `enum`, `x-enum-titles`, bounds); a selector is `{"type": "selector"}`, a reference to an earlier phase `{"type": "relative"}`; the `metric` field of the condition `metric` lists the stack's own metrics only (the schema lists those of every installed stack). Titles and descriptions are the stack's own words (a plugin may reword the shared ones: `Stack.text`, `Stack.title`). A shared step keeps its name in every stack (`formed` "Network formation", `node_outage` "Switch nodes off"). Without a plugin, `--catalog` lists Wi-SUN alone and `--schema` prints `docs/scenario.schema.json`. `--schema --stack S` prints the schema of a file of stack S: the core's items and S's own, without another plugin's (Wi-SUN: `docs/scenario.schema.json` whatever the plugins installed); a stack that is not installed is refused (exit 2). An editor that shows one stack's forms reads it there.
+
+`phase_defaults` gives per stack what a hand-written phase does without a field, with the keys of the plan (§7).
 
 ### 13.4 The plugin interface (API 1)
 

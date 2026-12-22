@@ -1191,6 +1191,46 @@ def _plain(x):
     return out
 
 
+def _given_default(x):
+    """(whether field schema x declares a default that does not depend on other fields, that default)"""
+    xd = x.get('x-default') or {}
+    return ('default' in x or 'value' in xd), x.get('default', xd.get('value'))
+
+
+def phase_defaults(st):
+    """The defaults of a hand-written phase of stack st (a registered Stack), as data. omitted: what a phase
+    without the field does. fields: the values of the fields left out of a start condition, a load, ... that is
+    given (interval_s: without a rate)."""
+    fields = st.vocab['phase_fields']
+    omitted = {'start': {'is': 'immediately'}, 'actions': [], 'load': 'keep', 'measure': {}, 'end': {'after_s': 60}}
+    out = {'omitted': {k: v for k, v in omitted.items() if k in fields}, 'fields': {}}
+    for name, sch in (('start', START), ('load', LOAD), ('measure', MEASURE), ('end', END), ('repeat', REPEAT)):
+        if name not in fields:
+            continue
+        # A condition's own fields have their defaults in the catalog's "conditions"
+        own = [k for k in sch['properties'] if k not in COND_PROPS or sch is LOAD or sch is REPEAT]
+        got = {k: _given_default(sch['properties'][k]) for k in own}
+        out['fields'][name] = {k: v for k, (has, v) in got.items() if has}
+    if 'measure' in fields:
+        sets = out['fields']['measure']['sets']
+        out['fields']['measure']['sets'] = [x for x in sets if x in st.vocab['sets']]
+        out['omitted']['measure'] = dict(out['fields']['measure'])
+    return out
+
+
+def effective_settings(doc, st):
+    """The scenario's settings with the defaults of stack st (a registered Stack) filled in."""
+    out = {}
+    for k in st.vocab['settings']:
+        has, v = _given_default(SETTINGS['properties'][k])
+        if k in st.defaults:
+            has, v = True, st.defaults[k]
+        if has:
+            out[k] = v
+    out.update(doc.get('settings', {}))
+    return out
+
+
 def catalog(stack=None):
     """The vocabulary of every stack (or one), for the tools that write
     scenarios (scenario.py --catalog): blocks with their parameters,
@@ -1276,6 +1316,7 @@ def catalog(stack=None):
                 px['default'] = defaults[k]
             c['settings'][k] = px
         c['phase_fields'] = v['phase_fields']
+        c['phase_defaults'] = phase_defaults(st)
         c['top_level'] = v['top_level']
         out['stacks'][s] = c
     return out
@@ -2039,12 +2080,14 @@ def step_title(p):
     return p.get('name')
 
 
+PLAN_FORMAT = 'wssim-scenario-plan 1'
 DRY_MARGIN_S = 60
 
 def dry(doc):
     """The expanded phases and an upper bound of the virtual duration
     (docs/SCENARIOS.md §10): per phase its step, title, start and end in plain
-    words, its cap and its latest end; per step its phases; the total."""
+    words, its cap and its latest end; per step its phases; the total; the stack, and
+    the settings and the defaults of hand-written phases in force."""
     st = doc.get('settings', {})
     total, rows, steps = 0.0, [], []
     stack = stacks.get(stack_of(doc))
@@ -2085,5 +2128,7 @@ def dry(doc):
         steps[-1]['cap_s'] += wait + body
         steps[-1]['t_max_s'] = total
     stack.step_titles(steps, rows, doc)
-    return {'ok': True, 'steps': steps, 'phases': rows, 'virtual_s_max': total,
+    return {'ok': True, 'format': PLAN_FORMAT, 'stack': stack.id, 'settings': effective_settings(doc, stack),
+            'report': dict({k: x['default'] for k, x in REPORT['properties'].items()}, **(doc.get('report') or {})),
+            'plots': doc.get('plots') or [], 'phase_defaults': phase_defaults(stack), 'steps': steps, 'phases': rows, 'virtual_s_max': total,
             'run_s': int(math.ceil(total + DRY_MARGIN_S))}
