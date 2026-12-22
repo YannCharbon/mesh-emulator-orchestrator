@@ -889,6 +889,16 @@ void prop_override(int a, int b)
     modelled[b][a / 64] &= ~(1ULL << (a % 64));
 }
 
+void prop_set_modelled(int rx, int tx, bool on)
+{
+    if (!prop.built)
+        return;
+    if (on)
+        modelled[rx][tx / 64] |= 1ULL << (tx % 64);
+    else
+        modelled[rx][tx / 64] &= ~(1ULL << (tx % 64));
+}
+
 /* ---- reported RSSI */
 
 bool prop_rssi_error(void)

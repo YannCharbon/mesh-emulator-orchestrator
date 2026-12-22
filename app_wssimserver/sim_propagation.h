@@ -52,6 +52,8 @@ float prop_link_dbm(int rx, int tx, int8_t tx_dbm);
 bool prop_positioned(int a, int b);
 // --vtime-link changed the pair a-b: its value is no longer the model's
 void prop_override(int a, int b);
+// Whether the value at rx of tx's frames is the model's, as prop_modelled() gave it
+void prop_set_modelled(int rx, int tx, bool on);
 
 // Reported RSSI (§11.6): the value delivered to rx for frame frame_id whose
 // true received power is dbm. Returns dbm unchanged without the options.

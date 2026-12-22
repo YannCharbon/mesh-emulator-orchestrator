@@ -270,6 +270,7 @@ One command per line on a UNIX stream socket, one answer line each. The first li
 | `start <id>` | `ok` | Accepts the new instance the driver started (it connects to the simulation socket) and welcomes it now; a Nanostack program or a client of the radio interface (of a version the server speaks) |
 | `cut <src> <dst>`, `uncut <src> <dst>` | `ok` | Frames from src no longer (again) reach dst |
 | `link <a> <b> <rssi>` | `ok` | As `--vtime-link` |
+| `unlink-change <a> <b>` | `ok` | The pair as it was before its first `link`, exactly: the level of each direction (or none), whether it follows the position model ([MEDIUM.md](MEDIUM.md) §11.5), and whether the pair is in the hearing graph. That state is then forgotten: the next `link` keeps a new one. `err <reason>` if no `link` changed the pair. A `--vtime-link` that falls in between is kept, not undone. Nothing is written in `simserver.log` |
 | `neighbors <id>` | `ok <id>:<dBm> ...` | The hearing graph, with each link's stored mean level (the weaker direction) |
 | `intf add <SPEC>` | `ok <name>` | A new interferer from now; a bad SPEC is answered `err <reason>` (the server goes on); the slot of a removed interferer is reused |
 | `intf remove <name\|all>` | `ok <n>` | |

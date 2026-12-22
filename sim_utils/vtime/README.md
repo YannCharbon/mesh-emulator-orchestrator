@@ -191,6 +191,7 @@ Every script of `sim_utils/` belongs to one of three classes. A supported pipeli
 | `vtime/lfn_suite.sh`, `vtime/medium_lfn_suite.sh` | regression test | The LFN suite, with the central and with the legacy medium |
 | `vtime/test_lfn_*.sh`, `vtime/test_radio_off.sh`, `vtime/test_medium_radio.sh` | regression test | The 18 LFN tests and the radio tests, run by `lfn_suite.sh` |
 | `vtime/test_conductor.py`, `vtime/test_power.py`, `vtime/test_sniff.py`, `vtime/test_propagation.py`, `vtime/test_channel.py`, `vtime/test_frame_loss.py`, `vtime/test_interf.py`, `vtime/test_floorplan.py` | regression test | Tests with fake nodes, run by `lfn_suite.sh` |
+| `vtime/test_link_restore.py` | regression test | The control commands `link` and `unlink-change` (`docs/SCENARIOS.md` §8), with a topology and with positions |
 | `vtime/test_server_files.py` | regression test | The server's sockets: their paths accept connections as soon as they exist (needs `strace`, else that part is skipped) |
 | `vtime/test_records.py` | regression test | The structured records of a run against its texts ("The run's record" above) |
 | `vtime/test_report_schema.py` | regression test | The stored reports against `docs/report.schema.json`; with file names, checks these reports |

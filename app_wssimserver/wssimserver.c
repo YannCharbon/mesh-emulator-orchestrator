@@ -2454,6 +2454,60 @@ static void ctl_answer(const char *fmt, ...)
     free(msg);
 }
 
+// What the "link" command replaced, per pair, for "unlink-change": both
+// directional levels (0: none), whether each is the position model's, and
+// the pair's place in the hearing graph (a change can add it)
+struct link_state {
+    int node[2];                    // the lower ID first
+    float rssi[2];                  // [i]: at node[i]
+    bool modelled[2];               // [i]: at node[i]
+    bool heard[2];                  // [i]: the frames of node[i]
+};
+static struct link_state *ctl_links;
+static int ctl_links_n;
+
+static struct link_state link_state_get(struct ctxt *ctxt, int a, int b)
+{
+    struct link_state l = { .node = { min(a, b), max(a, b) } };
+
+    for (int i = 0; i < 2; i++) {
+        l.rssi[i] = sim_link(nodes_infos_flat_map, l.node[i], l.node[!i])->rssi;
+        l.modelled[i] = prop_modelled(l.node[i], l.node[!i]);
+        l.heard[i] = bitmap_get(l.node[!i], ctxt->node_graph[l.node[i]], MAX_NODES / 64);
+    }
+    return l;
+}
+
+static void link_state_set(struct ctxt *ctxt, const struct link_state *l)
+{
+    for (int i = 0; i < 2; i++) {
+        sim_link(nodes_infos_flat_map, l->node[i], l->node[!i])->rssi = l->rssi[i];
+        prop_set_modelled(l->node[i], l->node[!i], l->modelled[i]);
+        if (l->heard[i])
+            bitmap_set(l->node[!i], ctxt->node_graph[l->node[i]], MAX_NODES / 64);
+        else
+            bitmap_clr(l->node[!i], ctxt->node_graph[l->node[i]], MAX_NODES / 64);
+    }
+}
+
+// The kept state of the pair a-b, or NULL: "link" did not change it
+static struct link_state *ctl_link_find(int a, int b)
+{
+    for (int i = 0; i < ctl_links_n; i++)
+        if (ctl_links[i].node[0] == min(a, b) && ctl_links[i].node[1] == max(a, b))
+            return &ctl_links[i];
+    return NULL;
+}
+
+static void ctl_link_keep(const struct link_state *l)
+{
+    if (ctl_link_find(l->node[0], l->node[1]))
+        return;                     // changed before: the first state counts
+    ctl_links = realloc(ctl_links, (ctl_links_n + 1) * sizeof(*ctl_links));
+    FATAL_ON(!ctl_links, 1, "realloc: %m");
+    ctl_links[ctl_links_n++] = *l;
+}
+
 // One command (it answers itself). Returns 0, 1 to end the run, 2 to let
 // time go on (run_until), -1 if the run must stop.
 static int ctl_command(struct ctxt *ctxt, char *line, struct nsim_welcome *welcome)
@@ -2574,6 +2628,7 @@ static int ctl_command(struct ctxt *ctxt, char *line, struct nsim_welcome *welco
         } else {
             char *end;
             struct vt_ctl lc = { .t = vt_now, .kind = VT_CTL_LINK, .node = dst, .src = src, .rssi = strtof(c, &end) };
+            struct link_state before = link_state_get(ctxt, src, dst);
             if (*end || lc.rssi > 0 || lc.rssi < -200) {
                 ctl_answer("err bad RSSI %s", c);
                 return 0;
@@ -2582,7 +2637,26 @@ static int ctl_command(struct ctxt *ctxt, char *line, struct nsim_welcome *welco
                 ctl_answer("err no link %d-%d", src, dst);
                 return 0;
             }
+            ctl_link_keep(&before);
         }
+        ctl_answer("ok");
+        return 0;
+    }
+    if (!strcmp(cmd, "unlink-change")) {
+        // The pair as it was before its first "link" (nothing is logged)
+        struct link_state *l;
+        int src = ctl_id(ctl_word(&rest)), dst = ctl_id(ctl_word(&rest));
+        if (src < 0 || dst < 0 || *rest) {
+            ctl_answer("err usage: unlink-change A B");
+            return 0;
+        }
+        l = ctl_link_find(src, dst);
+        if (!l) {
+            ctl_answer("err link %d-%d was not changed", src, dst);
+            return 0;
+        }
+        link_state_set(ctxt, l);
+        *l = ctl_links[--ctl_links_n];
         ctl_answer("ok");
         return 0;
     }
@@ -2906,11 +2980,17 @@ static int vt_run(struct ctxt *ctxt)
         }
         if (vt_ctls_next < vt_ctls_n && (!vt_heap_len || vt_ctls[vt_ctls_next].t <= vt_heap[0].t) &&
             !(ctxt->has_vtime_end && vt_ctls[vt_ctls_next].t > ctxt->vtime_end_us)) {
-            if (vt_ctl_run(ctxt, &vt_ctls[vt_ctls_next++], &welcome)) {
+            struct vt_ctl *c = &vt_ctls[vt_ctls_next++];
+            struct link_state *kept;
+
+            if (vt_ctl_run(ctxt, c, &welcome)) {
                 reason = vt_fail_reason();
                 status = stop ? 0 : 1;
                 break;
             }
+            // --vtime-link is the network's own change: "unlink-change" keeps it
+            if (c->kind == VT_CTL_LINK && (kept = ctl_link_find(c->src, c->node)))
+                *kept = link_state_get(ctxt, c->src, c->node);
             continue;
         }
         if (!vt_heap_len) {
