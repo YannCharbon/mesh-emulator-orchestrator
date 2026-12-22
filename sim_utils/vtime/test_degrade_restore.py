@@ -161,6 +161,20 @@ def main():
         check(lv[2] == {**lv[1], '0-3': -60, '3-0': -60}, f'no end: 0-3 alone returns {lv[2]}')
         check(undo == ['undo: degrade_links undone (1 links; 1 still degraded by another action)'], f'no end: {undo}')
 
+    # The class of a node cut off follows the links in force. 0-1-2 is the only path to node 2, 0-3 one of its own.
+    # The first action makes the driver ask for the hearing graph; then node 1 weakens ("marginal": no path above
+    # parent_min_dbm), or its links are back when node 2 is judged ("affected": a path)
+    path = '0,1:-50\n1,2:-55\n0,3:-60\n'
+    for name, second in (('weaker after a query', degrade(-95)), ('back after a query', degrade(-60, None, 2))):
+        first = degrade(-61, None, 3) if name.startswith('weaker') else degrade(-95, 2)
+        lv, _, _, _ = run(name, [phase('first', [first], 4), phase('second', [second], 1)], links=path)
+        if lv:
+            with open(os.path.join(OUT, name.replace(' ', '_'), 'run', 'scenario_result.json')) as f:
+                d = [x for ph in json.load(f)['phases'] for x in ph.get('disruptions') or []][1]
+            want = ([], [1]) if name.startswith('weaker') else ([2], [])
+            check((d['affected'], d['marginal'], d['isolated']) == (*want, []),
+                  f'{name}: affected {d["affected"]}, marginal {d["marginal"]}, isolated {d["isolated"]}')
+
     # an earlier server: the level that topology.txt gives, and the log says what is not as before
     lv, undo, texts, _ = run('old server', [phase('degrade', [degrade(-95, 3)], 5), LAST], NO_UNLINK_CHANGE='1')
     if lv:

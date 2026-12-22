@@ -125,7 +125,7 @@ class Driver:
         self.need_net = False
         self.degraded = {}          # frozenset of two nodes -> how many degrade_links hold their link changed
         self.link_levels = None     # {frozenset of two nodes: dBm} of topology.txt, read once
-        self.graph = None           # hearing graph {node: {neighbour: dBm}}, asked once
+        self.graph = None           # hearing graph {node: {neighbour: dBm}}, for one use: its links change during a run
         self.cut = set()            # (src, dst) links cut by the scenario
         self.min_samples = self.settings['min_samples']
         self.min_node_samples = self.settings['min_node_samples']
@@ -627,6 +627,7 @@ class Driver:
                 if do == 'partition':
                     pairs = [(x, y) for x in ga for y in gb if x != y]
                 else:
+                    self.graph = None
                     peers = set(self.select(a['peers'])[0]) if a.get('peers') else None
                     for n in nodes:
                         pairs += [(n, m) for m in self.neighbors(n) if peers is None or m in peers]
@@ -708,6 +709,7 @@ class Driver:
         through the hearing graph, without the failed, stopped or cut parts,
         over links above parent_min_dbm (strong: a new parent is possible) or
         over any link (weak)."""
+        self.graph = None
         for n in sorted(set(self.run.nodes) | {0}):
             self.neighbors(n)
         down = set(failed) | self.killed
