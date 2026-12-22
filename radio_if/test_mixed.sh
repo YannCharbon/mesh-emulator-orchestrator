@@ -87,13 +87,13 @@ mkdir -p "$OUT" && OUT=$(realpath "$OUT") || exit 1
 mkdir -p "$OUT/bin"
 cc -std=gnu11 -O2 -Wall -Wextra -Werror -o "$OUT/bin/rif_node" "$HERE/c_example/rif_node.c" || exit 1
 
-DAG_SIMPLE="0,1:-34.0 0,2:-36.0 0,3:-71.0 2,4:-21.0 2,5:-45.0 4,6:-2.0 0,7:-80.0 1,7:-39.0 4,7:-67.0 0,8:-16.0 3,8:-41.0 5,8:-80.0 7,8:-12.0 3,9:-56.0 4,9:-20.0 7,9:-33.0 8,9:-21.0 7,10:-29.0 8,11:-22.0 9,12:-30.0 9,13:-74.0 10,14:-59.0"
+DAG_SIMPLE=$HERE/../sim_utils/vtime/dag_simple.txt
 IF_LINKS="20,21:-60 20,22:-62 21,22:-64 20,8:-55 20,9:-58 21,8:-65 21,7:-60 22,9:-50 22,4:-70"
 SNIFF=${SNIFF:-0}
 MEDIUM_PRESET=${MEDIUM_PRESET:-basic}
 [ "$SNIFF" = 1 ] && IF_LINKS="$IF_LINKS 23,20:-63 23,21:-61 23,22:-66 23,8:-60 23,7:-62"
-tr ' ' '\n' <<< "$DAG_SIMPLE" > "$OUT/topo_base.txt"
-tr ' ' '\n' <<< "$DAG_SIMPLE $IF_LINKS" > "$OUT/topo_mixed.txt"
+cp "$DAG_SIMPLE" "$OUT/topo_base.txt"
+{ cat "$DAG_SIMPLE"; tr ' ' '\n' <<< "$IF_LINKS"; } > "$OUT/topo_mixed.txt"
 
 PHY="--chan 8 --rate 150000"
 export TUN=none WSSIM_SEED=$SEED POWER FRAMES=1
