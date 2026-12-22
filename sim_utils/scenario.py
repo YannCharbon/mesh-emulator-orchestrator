@@ -820,29 +820,9 @@ class Driver:
             p = self.metric_value(m, 'pdr', flow, hop)
             return None if p is None else 1 - p
         top, _, sub = name.partition('.')
-        if top in ('pdr', 'rtt', 'latency', 'offered_pps', 'delivered_pps'):
-            f = (m.get('flows') or {}).get(flow)
-            if not f:
-                return None
-            if top == 'pdr':
-                return f.get('pdr')
-            if top in ('offered_pps', 'delivered_pps'):
-                return f.get(top)
-            st = f['rtt_ms' if top == 'rtt' else 'latency_ms']
-            if hop is not None:
-                st = f['rtt_ms_by_hops' if top == 'rtt' else 'latency_ms_by_hops'].get(str(hop), {'n': 0})
-            key = sub.replace('_ms', '')
-            return st.get(key) if st.get('n') else None
-        if top == 'queue':
-            q = m.get('queues') or {}
-            return {'mean_max': q.get('mean_max'), 'now_max': q.get('now_max'), 'drops': q.get('drops')}.get(sub)
-        if top == 'mac':
-            q = m.get('queues') or {}
-            return {'retries_per_frame': q.get('retries_per_frame'), 'give_up': q.get('give_up'),
-                    'retries': q.get('retries'),
-                    'cca_fail_rate': q.get('cca_fail_rate')}.get(sub)
-        if top == 'mesh':
-            return (m.get('mesh') or {}).get(sub)
+        v = self.sa.core_value(m, top, sub, flow, hop)
+        if v is not stacks.NotMine:
+            return v
         if top == 'power':
             return (m.get('power') or {}).get(sub)
         if top == 'medium':
@@ -863,7 +843,7 @@ class Driver:
             need = installed().metrics[c['metric']][2]
             return {'queues' if need == 'queues' else need}
         if c.get('is') in ('formed', 'repaired', 'node_event'):
-            return {'mesh'}
+            return set(self.sa.mesh_sets)
         own = self.sa.cond_sets(c)
         return set() if own is None else own
 

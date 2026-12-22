@@ -109,6 +109,7 @@ class Adapter:
     nodes_word = 'nodes'            # the nodes in the driver's notes
     depth_word = 'hop count'        # a node's depth in the driver's notes
     net_sets = ('mesh', 'queues')   # the measurement sets that need fresh node lines
+    mesh_sets = ('mesh',)           # the sets the conditions formed, node_event and repaired need
     late_start_not_met = False      # a start condition that timed out leaves its step not met
 
     def __init__(self, driver):
@@ -193,6 +194,12 @@ class Adapter:
         by d.base_metrics (default: as Wi-SUN measures them, stacks/wisun.py)."""
         from stacks import wisun
         wisun.core_metrics(self.d, m, t_from, t_to, t_eval, sets)
+
+    def core_value(self, m, top, sub, flow, hop):
+        """The value of a packet, queue, MAC or mesh metric top.sub from window
+        metrics m, of a flow and a hop count (None: all); NotMine: another one."""
+        from stacks import wisun
+        return wisun.core_value(m, top, sub, flow, hop)
 
     def node_values(self, pn, t_from, t_to, t_eval, sets):
         """The packet and queue values of every node over a window, added to pn
