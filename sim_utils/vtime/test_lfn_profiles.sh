@@ -64,9 +64,12 @@ BR_OPTS="$TRAFFIC_BR -o dhcp_lifetime_s=$DHCP_LIFETIME $PARENT_PROF ${PARENT_EXT
 CONF=lfn TOPO="$OUT.topo" TUN=$TUN POWER=$POWER_PROFILE POWER_OPTS="--power-log=$FIFO ${LFN_POWER:+--power-node=2,3:$(realpath "$LFN_POWER")}" SIM_OPTS="$SIM_OPTS" \
     "$HERE/run.sh" "$BIN" "$WORK" "$OUT" "$DUR" > "$OUT.run" 2>&1
 RC=$?
-wait $AWK
+# A run that failed before the server opened the power log leaves the reader
+# blocked on the FIFO: it is stopped, not waited for
+[ $RC = 0 ] || kill $AWK 2>/dev/null
+wait $AWK 2>/dev/null
 rm -f "$OUT.topo" "$FIFO"
-mv "$OUT.power_lfn.txt" "$OUT/power_lfn.txt"
+[ ! -e "$OUT.power_lfn.txt" ] || mv "$OUT.power_lfn.txt" "$OUT/power_lfn.txt"
 test_run_ok
 rm -f "$OUT.run"
 

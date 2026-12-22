@@ -9,6 +9,7 @@ path (and so its own shared-memory names), so that the tests never touch a
 wssimserver of a real run on the same PC. Exit status 0 when every test passes.
 """
 import argparse
+import atexit
 import os
 import shutil
 import signal
@@ -44,7 +45,22 @@ def pin_basic(args):
 
 
 class Server:
+    """One server at a time (they share ARGS.sock). A server that its test did
+    not wait for (a check failed) is stopped when the next one starts and at
+    the end of the program, SIGTERM and Ctrl-C included."""
+    running = None
+
+    @classmethod
+    def stop(cls):
+        srv, cls.running = cls.running, None
+        if srv is not None:
+            if srv.p.poll() is None:
+                srv.p.kill()    # our own process only
+                srv.p.wait()
+            srv.logf.close()
+
     def __init__(self, args, env=None):
+        Server.stop()
         fd, self.log_path = tempfile.mkstemp(prefix="em3c_", suffix=".log", dir=ARGS.logdir)
         self.logf = os.fdopen(fd, "w")
         e = dict(os.environ)
@@ -54,6 +70,7 @@ class Server:
             os.unlink(ARGS.sock)
         self.p = subprocess.Popen([ARGS.bin] + pin_basic(args) + [ARGS.sock], stdout=self.logf,
                                   stderr=subprocess.STDOUT, env=e)
+        Server.running = self
         for _ in range(200):
             if os.path.exists(ARGS.sock):
                 break
@@ -72,10 +89,16 @@ class Server:
             raise TestError("server did not exit")
         finally:
             self.logf.close()
+            Server.running = None
 
     def output(self):
         with open(self.log_path) as f:
             return f.read()
+
+
+atexit.register(Server.stop)
+if signal.getsignal(signal.SIGTERM) == signal.SIG_DFL:
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))   # runs the atexit functions
 
 
 def graph_args(edges):
