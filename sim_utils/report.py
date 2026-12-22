@@ -32,6 +32,7 @@ import bisect, json, os, re, statistics, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import runlog  # noqa: E402
+import topology  # noqa: E402
 from scenario_schema import SERIES_COLUMNS, REPORT_WINDOW_S  # noqa: E402
 
 FORMAT = 'wssim-report 1'
@@ -65,18 +66,11 @@ def load_settings(app_opts):
 
 
 def topology_links(d):
-    """{(a, b): rssi} of topology.txt's explicit links (both directions)."""
-    links = {}
+    """{(a, b): rssi} of topology.txt's links (both directions)."""
     try:
-        for line in open(os.path.join(d, 'topology.txt')):
-            m = re.match(r'(\d+),(\d+):(-?[\d.]+)\s*$', line.strip())
-            if m:
-                a, b, r = int(m.group(1)), int(m.group(2)), float(m.group(3))
-                links[(a, b)] = r
-                links.setdefault((b, a), r)
+        return topology.levels(os.path.join(d, 'topology.txt'))
     except OSError:
-        pass
-    return links
+        return {}
 
 
 def positions(sim_opts):

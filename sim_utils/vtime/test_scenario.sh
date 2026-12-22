@@ -220,6 +220,16 @@ wait $RUN; RC=$?
 if [ "$RC" != 0 ] && grep -q "driver lost" "$d/simserver.log"; then echo "ok   kill: the run failed (status $RC), simserver.log: scenario driver lost"
 else echo "FAIL kill: run status $RC ($d.out)"; OK=1; fi
 [ "${KEEP:-0}" = 1 ] || rm -rf "$d" "$d.json" "$d.out"
+# a topology written as groups: links degraded for a time get their level back
+d="$OUT/groups"; rm -rf "$d"
+printf '0,1-2:-60\n2-3:-55\n' > "$d.topo"
+printf '%s\n' '{"format": "wssim-scenario 1", "phases": [{"name": "w", "start": {"is": "time", "t_s": 20}, "end": {"after_s": 0}},' \
+    '{"name": "x", "actions": [{"do": "degrade_links", "nodes": {"select": "id", "id": 2}, "rssi_dbm": -95, "for_s": 5}], "end": {"after_s": 10}}]}' > "$d.json"
+WSSIM_SEED=1 TUN=none TOPO="$d.topo" SCENARIO="$d.json" "$HERE/run.sh" "$1" "$2" "$d" > "$d.out" 2>&1; RC=$?
+L=$(grep -o "link [0-9]*-[0-9]* at [-0-9.]* dBm" "$d/simserver.log" 2>/dev/null | sort -u | cut -d' ' -f2,4 | tr '\n' ' ')
+if [ "$RC" = 0 ] && [ "$L" = "2-0 -60.0 2-0 -95.0 2-1 -60.0 2-1 -95.0 2-3 -55.0 2-3 -95.0 " ]; then echo "ok   groups: links of a topology written as groups degraded, then back ($L)"
+else echo "FAIL groups: run status $RC, link levels set: $L($d.out)"; OK=1; fi
+[ "${KEEP:-0}" = 1 ] || rm -rf "$d" "$d.topo" "$d.json" "$d.out"
 # refused by the validator before any run (the review's reproducer)
 printf '{"format": "wssim-scenario 1", "phases": [{"use": "probe"}, {"use": "capacity"}, {"use": "node_failure", "load_fraction": 0}]}\n' > "$OUT/bad.json"
 if python3 "$HERE/../scenario.py" --check "$OUT/bad.json" | grep -q '"/phases/2/load_fraction"'; then echo "ok   validator: load_fraction 0 refused"

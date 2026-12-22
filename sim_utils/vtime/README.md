@@ -102,7 +102,7 @@ Node events (conductor options, `wssimserver --help`): `KILL="<i>:<s>"` stops no
 | `-g A,B:RSSI`, `--group=A,B:RSSI` | the same: a leading `-g` or `--group=` is accepted |
 | blank, or `#` to the end of the line | skipped |
 
-Lines apply in order and a later line wins; the server warns in `simserver.log` when a line changes a value an earlier one set, and counts the asymmetric links (`docs/MEDIUM.md` §2). A malformed line stops the server with the file name and line number. `run.sh` writes the cleaned file to `<outdir>/topology.txt` and gives it to the server with `--group-file` (before 2026-11-09 it passed each line as `-g`, which took minutes and was limited by the command line's length above about 2000 nodes); it also refuses lines with spaces inside. For `run.sh`, node 0 is the border router and the routers are 1 to the highest ID that is not in `IF_NODES`.
+`sim_utils/topology.py` reads this format for the scenario driver and the report. Lines apply in order and a later line wins; the server warns in `simserver.log` when a line changes a value an earlier one set, and counts the asymmetric links (`docs/MEDIUM.md` §2). A malformed line stops the server with the file name and line number. `run.sh` writes the cleaned file to `<outdir>/topology.txt` and gives it to the server with `--group-file` (before 2026-11-09 it passed each line as `-g`, which took minutes and was limited by the command line's length above about 2000 nodes); it also refuses lines with spaces inside. For `run.sh`, node 0 is the border router and the routers are 1 to the highest ID that is not in `IF_NODES`.
 
 ```
 # 4 nodes: 0-1 and 1-2 the same both ways, 2-3 asymmetric

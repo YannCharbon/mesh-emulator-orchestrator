@@ -24,6 +24,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fake_node import (Behaviour, Driver, Model, TestError, NEVER, HELLO, FRAME,  # noqa: E402
                        HELLO_VTIME, frame_msg, frame_unpack, shm_path, RADIO_OFF, RADIO_IDLE,
                        RADIO_LISTEN, RADIO_RECEIVE, WELCOME_MEDIUM, FRAME_MEDIUM)
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import topology  # noqa: E402
 import math  # noqa: E402
 import socket  # noqa: E402
 
@@ -412,6 +414,30 @@ def test_loop_queue_head():
     head = out[out.index("queue head"):]
     for node, t, kind in ((1, 1000, "deadline"), (3, 1000, "control"), (4, 1000000, "sniff")):
         check(re.search(rf"t={t} us node={node} seq=\d+ {kind}\b", head), f"node {node}'s {kind} event: {head[:400]}")
+
+
+def test_topology_reader():
+    """sim_utils/topology.py reads a topology file as the server does: the
+    levels of the server's own dump, for every form of line."""
+    path = os.path.join(ARGS.logdir, "forms.topo")
+    with open(path, "w") as f:
+        f.write("# every form of line\n0,1:-50\n1,0:-52.5\n-g 1,2:-60   # with a comment\n--group=2-4:-61\n\n3,4:-70\n"
+                "4,5,6:-40\n5,6-8:-41\n1,2:-63\n7,8:-3e1\n0x9,010:-42\n10,11\n9-9,10:-43\n8,0:-80\n0,8:-81\n8,0:-82\n")
+    srv = Server(["--vtime=1", "--dump", f"--group-file={path}"])
+    d = Driver(ARGS.sock, {1: Behaviour(1)})
+    d.connect()
+    d.run()
+    check(srv.wait() == 0, "server exit")
+    rows = srv.output().split("RSSI map")[1].splitlines()[2:]
+    server = {}
+    for rx in range(12):
+        w = rows[rx].split()
+        check(w[0] == str(rx) and len(w) == 13, f"dump: {rows[rx]}")
+        server.update({(tx, rx): float(x) for tx, x in enumerate(w[1:]) if float(x)})
+    got = topology.levels(path)
+    diff = {k: (server.get(k), got.get(k)) for k in set(server) | set(got) if server.get(k) != got.get(k)}
+    check(not diff and len(got) > 20, f"(server, reader): {diff}")
+    check(topology.node_ids(path) == set(range(12)), f"nodes {topology.node_ids(path)}")
 
 
 def test_dump_path():
@@ -1399,6 +1425,7 @@ def main():
         ("many_nodes", test_many_nodes),
         ("loop_cap", test_loop_cap),
         ("loop_queue_head", test_loop_queue_head),
+        ("topology_reader", test_topology_reader),
         ("dump_path", test_dump_path),
         ("sigint", test_sigint),
         ("disconnect", test_disconnect),

@@ -42,10 +42,11 @@ import json, math, os, random, re, socket, subprocess, sys, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import runlog  # noqa: E402
 import stacks  # noqa: E402
+import topology  # noqa: E402
 
 from scenario_schema import (FORMAT, METRICS, SAMPLED, BLOCKS, schema, check, dry, expand,  # noqa: E402
                              default_op, PER_NODE, RANK_METRICS, RANKED_PICKS, REPORT_WINDOW_S,
-                             RANK_ALIASES, fmt_value, stack_of, catalog, topology_ids, not_installed)
+                             RANK_ALIASES, fmt_value, stack_of, catalog, not_installed)
 
 RESULT_FORMAT = 'wssim-scenario-result 1'
 
@@ -139,6 +140,7 @@ class Driver:
             'power=' in open(os.path.join(rundir, 'run_info.txt')).read()
         self.positions = self._positions()
         self.need_net = False
+        self.link_levels = None     # {frozenset of two nodes: dBm} of topology.txt, read once
         self.graph = None           # hearing graph {node: {neighbour: dBm}}, asked once
         self.cut = set()            # (src, dst) links cut by the scenario
         self.min_samples = self.settings.get('min_samples', 100)
@@ -821,14 +823,16 @@ class Driver:
         self.note(f'node {n} started again ({name}: {r})')
 
     def _link_rssi(self, x, y):
-        try:
-            for line in open(os.path.join(self.dir, 'topology.txt')):
-                m = re.match(r'(\d+),(\d+):(-?[\d.]+)$', line.strip())
-                if m and {int(m.group(1)), int(m.group(2))} == {x, y}:
-                    return float(m.group(3))
-        except OSError:
-            pass
-        return None
+        """The level of a link in the run's topology, None without one. The "link" command sets both directions: of
+        two different levels, the one of the direction that the file names first."""
+        if self.link_levels is None:
+            self.link_levels = {}
+            try:
+                for pair, level in topology.levels(os.path.join(self.dir, 'topology.txt')).items():
+                    self.link_levels.setdefault(frozenset(pair), level)
+            except OSError:
+                pass
+        return self.link_levels.get(frozenset((x, y)))
 
     # ---------------------------------------------------------- measuring
 
@@ -1542,7 +1546,7 @@ def main(argv):
             return 1
         topo = argv[3] if len(argv) > 3 and argv[2] == '--topology' else None
         try:
-            errs = check(doc, topology_ids(topo) if topo else None)
+            errs = check(doc, topology.node_ids(topo) if topo else None)
         except OSError as e:
             errs = [{'path': '', 'message': f'cannot read the topology: {e}'}]
         if errs or argv[0] == '--check':

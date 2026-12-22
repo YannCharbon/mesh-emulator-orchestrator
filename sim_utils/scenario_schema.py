@@ -1812,20 +1812,6 @@ def _map_block_errors(doc, errs):
     return out
 
 
-def topology_ids(path):
-    """The node IDs of a topology file (wssimserver -g lines: "a,b[:dBm]", "a-b[:dBm]")."""
-    ids = set()
-    for line in open(path):
-        line = line.split('#')[0].strip()
-        if line.startswith('-g'):
-            line = line[2:].strip()
-        m = re.match(r'(\d+)\s*([,-])\s*(\d+)', line)
-        if m:
-            a, b = int(m.group(1)), int(m.group(3))
-            ids |= set(range(a, b + 1)) if m.group(2) == '-' else {a, b}
-    return ids
-
-
 def check(doc, topology=None):
     """Every error of a scenario document (schema and meaning), as {path, message}.
     topology: the run's node IDs, when known (selections outside it are refused)."""

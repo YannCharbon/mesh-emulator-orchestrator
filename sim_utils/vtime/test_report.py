@@ -10,7 +10,7 @@ import json, os, shutil, sys
 os.environ.pop('WSSIM_STACKS', None)        # the core alone: its schema is docs/scenario.schema.json
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
-import report, runlog, scenario  # noqa: E402
+import report, runlog, scenario, topology  # noqa: E402
 
 T0 = 1700000000
 FAILS = []
@@ -114,6 +114,14 @@ def test_report(scratch):
     check(topo[1]['subtree'] == 1 and topo[0]['children'] == 1, 'topology: subtree and children')
     check(topo[2]['rssi_to_parent_dbm'] == -60, 'topology: RSSI to the parent from topology.txt')
     check(rep['run']['medium_preset'] is None, 'run: no medium preset without a line of the server')
+    # the same links written as groups (docs/SCENARIOS.md: the server's grammar)
+    with open(os.path.join(d, 'topology.txt'), 'w') as f:
+        f.write('0-1:-50\n1,2,3:-60\n')
+    topo = {n['node']: n for n in report.report(d, tail=10)['topology']['nodes']}
+    check([topo[n]['rssi_to_parent_dbm'] for n in (1, 2)] == [-50, -60], 'topology: RSSI to the parent from group lines '
+          f'({[topo[n]["rssi_to_parent_dbm"] for n in (1, 2)]})')
+    ids = topology.node_ids(os.path.join(d, 'topology.txt'))
+    check(ids == {0, 1, 2, 3}, f'scenario --topology: every node of a group line ({sorted(ids)})')
     with open(os.path.join(d, 'run_info.txt'), 'a') as f:
         f.write('sim_opts=--drift-random=20 --medium=legacy\n')
     check(report.report(d, tail=10)['run']['medium_preset'] == 'legacy', 'run: the legacy medium, from the options of the run')
