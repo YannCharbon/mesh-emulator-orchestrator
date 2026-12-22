@@ -102,7 +102,7 @@ class Driver:
         self.labels = {}            # label -> node IDs
         self.record = {'format': RESULT_FORMAT, 'scenario': doc.get('name'), 'phases': [], 'steps': {},
                        'events': []}
-        self.pending = []           # (t, description, function) undo actions
+        self.pending = []           # (t, description, function) undo actions (description None: the function notes it)
         self.step = 0
         self.load = None            # the load settings in force (dict) or None
         self.load_args = None       # their command
@@ -123,6 +123,7 @@ class Driver:
         self.power = bool(info.get('power')) or runinfo.option(self.server_options, '--power') is not None
         self.positions = self._positions()
         self.need_net = False
+        self.degraded = {}          # frozenset of two nodes -> how many degrade_links hold their link changed
         self.link_levels = None     # {frozenset of two nodes: dBm} of topology.txt, read once
         self.graph = None           # hearing graph {node: {neighbour: dBm}}, asked once
         self.cut = set()            # (src, dst) links cut by the scenario
@@ -234,7 +235,8 @@ class Driver:
                     self.next_tick += self.window_s
             for p in sorted([p for p in self.pending if p[0] <= self.now + 1e-9], key=lambda x: x[0]):
                 self.pending.remove(p)
-                self.note(f'undo: {p[1]}', 'undo', what=p[1])
+                if p[1] is not None:
+                    self.note(f'undo: {p[1]}', 'undo', what=p[1])
                 p[2]()
             if self.open_disruptions() and self.now >= (self.last_track or self.now) + self.poll - 1e-9:
                 self.track()
@@ -628,19 +630,22 @@ class Driver:
                     peers = set(self.select(a['peers'])[0]) if a.get('peers') else None
                     for n in nodes:
                         pairs += [(n, m) for m in self.neighbors(n) if peers is None or m in peers]
-                undo = []
+                undo, changed = [], {}
                 for x, y in pairs:
                     if do == 'degrade_links':
-                        old = self._link_rssi(x, y)
-                        if self.cmd(f'link {x} {y} {a["rssi_dbm"]}').startswith('ok') and old is not None:
-                            undo.append(f'link {x} {y} {old}')
+                        if self.cmd(f'link {x} {y} {a["rssi_dbm"]}').startswith('ok'):
+                            changed.setdefault(frozenset((x, y)), (x, y))
                     else:
                         self.cmd(f'cut {x} {y}')
                         self.cmd(f'cut {y} {x}')
                         self.cut |= {(x, y), (y, x)}
                         undo += [f'uncut {x} {y}', f'uncut {y} {x}']
+                for k in changed:
+                    self.degraded[k] = self.degraded.get(k, 0) + 1
                 out['links'] = len(pairs)
-                if a.get('for_s'):
+                if a.get('for_s') and do == 'degrade_links':
+                    self.pending.append((self.now + a['for_s'], None, lambda: self._undegrade(changed)))
+                elif a.get('for_s'):
                     def restore(undo=undo, pairs=pairs):
                         for u in undo:
                             self.cmd(u)
@@ -757,9 +762,34 @@ class Driver:
                 self.sa.load_set(n)
         self.note(f'node {n} started again ({name}: {r})', 'node_started', node=n, log=name)
 
+    def _undegrade(self, links):
+        """The end of a degrade_links on links {frozenset of two nodes: (x, y)}: each returns to what it was before the
+        first change, unless another degrade_links still holds it (one without for_s holds it to the end of the run)."""
+        ended = []
+        for k, pair in links.items():
+            self.degraded[k] -= 1
+            if not self.degraded[k]:
+                ended.append(pair)
+        held = len(links) - len(ended)
+        # (0-0 is no link: the answer only tells whether the server has the command)
+        if ended and self.cmd('unlink-change 0 0').startswith('err unknown command'):
+            self.note('the server has no command unlink-change: a degraded link returns to the level that topology.txt '
+                      'gives, the same in both directions; without one it stays degraded')
+            back = [f'link {x} {y} {self._link_rssi(x, y)}' for x, y in ended if self._link_rssi(x, y) is not None]
+        else:
+            back = [f'unlink-change {x} {y}' for x, y in ended]
+        lost = len(ended) - len(back)
+        what = (f'degrade_links undone ({len(back)} links' + (f'; {held} still degraded by another action' if held else '')
+                + (f'; {lost} not restored' if lost else '') + ')')
+        self.note(f'undo: {what}', 'undo', what=what)
+        for c in back:
+            r = self.cmd(c)
+            if not r.startswith('ok'):
+                self.note(f'a link was not restored: {c}: {r}')
+
     def _link_rssi(self, x, y):
         """The level of a link in the run's topology, None without one. The "link" command sets both directions: of
-        two different levels, the one of the direction that the file names first."""
+        two different levels, the one of the direction that the file names first. For a server without unlink-change."""
         if self.link_levels is None:
             self.link_levels = {}
             try:

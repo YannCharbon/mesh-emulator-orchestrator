@@ -160,7 +160,7 @@ The milestones are those of `analyze.py`: `operational` (Wi-SUN join done) and `
 | `leave` | `nodes`, `for_s` | The node's interface goes down (`arm_nwk_interface_down()`), up again after `for_s` |
 | `cut_links` | `nodes`, `peers`, `for_s` | Every link of the nodes (to `peers` only, if given) cut in both directions |
 | `partition` | `a`, `b`, `for_s` | Every link between the groups `a` and `b` cut |
-| `degrade_links` | `nodes`, `rssi_dbm`, `for_s` | Every link of the nodes at this RSSI (restored after `for_s` when `topology.txt` gives its level) |
+| `degrade_links` | `nodes`, `rssi_dbm`, `for_s` | Every link of the nodes at this RSSI (after `for_s` each link returns to what it was in both directions, with a topology or with positions). Of several on one link the last one sets its level, and the link returns when the last of them ends; one without `for_s` never ends |
 | `interferer_add` | `spec`, `name`, `for_s` | An external interferer from now ([MEDIUM.md](MEDIUM.md) §13.1 `SPEC`, the syntax of the controller's spectrum page), central medium. `name` (added to the SPEC as `name=`) has 1 to 31 characters without spaces or commas; the validator refuses another at `/…/name` |
 | `interferer_remove` | `name` | That interferer (or `all`) stops now |
 | `mark` | `text` | A line in the logs and the result |
@@ -383,7 +383,7 @@ The resolution of the repair times is the poll period, 5 s. The runs: `SCENARIO=
 - `kill` with `POWER`: any node switched off (a Nanostack program or a client of the radio interface) is charged with its radio off and its MCU in the profile's deep sleep, its floor (7.0 µA with `efr32fg25-soc.ini`, 4.2 µA with a client stack's kit profile), until a new instance starts, which continues the same ledger from its start. Before this rule a switched-off node stayed at the sleep depth of its last wake, which after a wake with the radio on was light sleep (2.145 mA with the FG25 profiles): `node_failure.json` (seed 1) charged its router 8, off for 973 s, 6.451 mA on average over the run; it is now 5.571 mA; a restarted node continues the same ledger. `--power` stays refused with the static `--vtime-kill`/`--vtime-start` options.
 - A restart starts a new program with the same key storage; the border router's restart was checked once (`test_scenario.sh`: the network re-formed).
 - The border router keeps a killed router in its routing table until the entry expires, so for a restarted router the end of `node_restart` is set in practice by its new instance being ready, that is its DAO acknowledged by the border router.
-- `degrade_links` restores a link only when `topology.txt` gives its level; with positions, use `cut_links`.
+- `degrade_links` with `for_s` needs a `wssimserver` with the command `unlink-change` (§8). An earlier one restores a link only when `topology.txt` gives its level, the same in both directions; `scenario.log` then says so and counts the links not restored.
 - Medium settings other than interferers cannot be changed during a run.
 - The driver and the conductor talk over a local socket; a run whose driver stops ends at once and fails (§1).
 

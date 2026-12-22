@@ -191,6 +191,7 @@ Every script of `sim_utils/` belongs to one of three classes. A supported pipeli
 | `vtime/lfn_suite.sh`, `vtime/medium_lfn_suite.sh` | regression test | The LFN suite, with the central and with the legacy medium |
 | `vtime/test_lfn_*.sh`, `vtime/test_radio_off.sh`, `vtime/test_medium_radio.sh` | regression test | The 18 LFN tests and the radio tests, run by `lfn_suite.sh` |
 | `vtime/test_conductor.py`, `vtime/test_power.py`, `vtime/test_sniff.py`, `vtime/test_propagation.py`, `vtime/test_channel.py`, `vtime/test_frame_loss.py`, `vtime/test_interf.py`, `vtime/test_floorplan.py` | regression test | Tests with fake nodes, run by `lfn_suite.sh` |
+| `vtime/test_degrade_restore.py` | regression test | The action `degrade_links` with `for_s` through the driver: the links return as they were, with a topology (also one written as groups), with positions and with overlaps; a server without `unlink-change` |
 | `vtime/test_link_restore.py` | regression test | The control commands `link` and `unlink-change` (`docs/SCENARIOS.md` §8), with a topology and with positions |
 | `vtime/test_router_dwell.sh` | regression test | The routers' unicast dwell interval (their setting) and broadcast schedule (their parent's), from the frames sent |
 | `vtime/test_server_files.py` | regression test | The server's sockets, whose paths accept connections as soon as they exist (needs `strace`, else that part is skipped), and its tables in `/dev/shm`, removed at every exit but a kill |

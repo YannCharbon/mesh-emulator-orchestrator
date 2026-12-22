@@ -17,5 +17,6 @@
 {"name": "test_power", "command": ["python3", "{V}/test_power.py", "{BIN}/wssimserver", "{DIR}"], "needs": ["dir"], "runs": 1, "seconds": 2, "timing": true},
 {"name": "test_server_files", "command": ["python3", "{V}/test_server_files.py", "{BIN}/wssimserver"], "needs": [], "runs": 1, "seconds": 2, "timing": true},
 {"name": "test_link_restore", "command": ["python3", "{V}/test_link_restore.py", "{BIN}/wssimserver", "{DIR}"], "needs": [], "runs": 1, "seconds": 1, "timing": false},
-{"name": "test_router_dwell", "command": ["{V}/test_router_dwell.sh", "{BIN}", "{WORK}", "{DIR}"], "needs": [], "runs": 1, "seconds": 3, "timing": false}
+{"name": "test_router_dwell", "command": ["{V}/test_router_dwell.sh", "{BIN}", "{WORK}", "{DIR}"], "needs": [], "runs": 1, "seconds": 3, "timing": false},
+{"name": "test_degrade_restore", "command": ["python3", "{V}/test_degrade_restore.py", "{BIN}", "{DIR}"], "needs": [], "runs": 1, "seconds": 5, "timing": false}
 ]
