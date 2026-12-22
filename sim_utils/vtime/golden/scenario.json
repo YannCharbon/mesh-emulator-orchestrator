@@ -1,0 +1,17 @@
+{"format": "wssim-scenario 1", "name": "golden run", "settings": {"poll_s": 5},
+ "phases": [
+  {"use": "formed", "fraction": 0.9, "stable_s": 20, "timeout_s": 900},
+  {"name": "probe", "load": {"flows": ["up", "down"], "rate_pps": 1},
+   "measure": {"sets": ["traffic", "queues", "mesh", "power", "medium"], "settle_s": 10}, "end": {"after_s": 40}},
+  {"name": "jam", "actions": [{"do": "interferer_add", "spec": "chan=0-34,level=-60,kind=noise,pattern=ge:30ms:70ms", "name": "j1", "for_s": 20},
+                              {"do": "degrade_links", "nodes": {"select": "id", "id": 9}, "rssi_dbm": -95, "for_s": 20}],
+   "end": {"after_s": 30}},
+  {"name": "leave", "actions": [{"do": "leave", "nodes": {"select": "hop", "hop": 1, "pick": "most_children"}, "for_s": 40, "label": "left"},
+                                {"do": "partition", "a": {"select": "id", "id": 0}, "b": {"select": "ids", "ids": [1]}, "for_s": 20}],
+   "measure": {"sets": ["traffic", "mesh"]}, "end": {"is": "repaired", "max_s": 200}},
+  {"name": "fail", "actions": [{"do": "kill", "nodes": {"select": "id", "id": 11}, "label": "dead"}], "end": {"after_s": 20}},
+  {"name": "reboot", "actions": [{"do": "restart", "nodes": {"select": "label", "label": "dead"}}],
+   "end": {"is": "node_event", "event": "joined", "nodes": {"select": "label", "label": "dead"}, "max_s": 400}}
+ ],
+ "report": {"window_s": 10},
+ "plots": [{"x": "t_mid_s", "y": ["power.mean_ma"]}]}
