@@ -1296,8 +1296,39 @@ static void signal_handler(int signal)
 
 static char buf[sizeof(struct sim_frame_hdr) + 4096];
 
+// Bind a UNIX socket and listen, so that its path appears only once it accepts
+// connections: a program that waits for the path connects at once. The socket
+// is bound to "<path>~" and renamed after listen(). A path with no room for
+// the suffix (or an empty one) is bound directly. Returns NULL, or the step
+// that failed, with errno.
+static const char *socket_publish(int fd, const char *path, int backlog)
+{
+    struct sockaddr_un a = { .sun_family = AF_UNIX };
+    bool direct = !*path || strlen(path) + 1 >= sizeof(a.sun_path);
+    const char *step = NULL;
+    int err;
+
+    snprintf(a.sun_path, sizeof(a.sun_path), "%s%s", path, direct ? "" : "~");
+    unlink(path);
+    if (!direct)
+        unlink(a.sun_path);     // left by a server killed before its rename
+    if (bind(fd, (struct sockaddr *)&a, sizeof(a)) < 0)
+        return "bind";
+    if (listen(fd, backlog) < 0)
+        step = "listen";
+    else if (!direct && rename(a.sun_path, path) < 0)
+        step = "bind";          // the path cannot be taken
+    if (step && !direct) {
+        err = errno;
+        unlink(a.sun_path);
+        errno = err;
+    }
+    return step;
+}
+
 static void listen_socket(struct ctxt *ctxt)
 {
+    const char *failed;
     int on = 1;
     int ret;
 
@@ -1306,11 +1337,8 @@ static void listen_socket(struct ctxt *ctxt)
     FATAL_ON(fds[0].fd < 0, 1, "socket: %s: %m", ctxt->addr.sun_path);
     ret = setsockopt(fds[0].fd, SOL_SOCKET, SO_REUSEADDR, (char *)&on, sizeof(on));
     FATAL_ON(ret < 0, 1, "setsockopt: %s: %m", ctxt->addr.sun_path);
-    unlink(ctxt->addr.sun_path);
-    ret = bind(fds[0].fd, (struct sockaddr *)&ctxt->addr, sizeof(ctxt->addr));
-    FATAL_ON(ret < 0, 1, "bind: %s: %m", ctxt->addr.sun_path);
-    ret = listen(fds[0].fd, 4096);
-    FATAL_ON(ret < 0, 1, "listen: %s: %m", ctxt->addr.sun_path);
+    failed = socket_publish(fds[0].fd, ctxt->addr.sun_path, 4096);
+    FATAL_ON(failed, 1, "%s: %s: %m", failed, ctxt->addr.sun_path);
 }
 
 // Accept connections and read messages: hellos, then frames (relayed in
@@ -2241,14 +2269,12 @@ static void ctl_unlink(void)
 
 static void ctl_listen(void)
 {
-    struct sockaddr_un a = { .sun_family = AF_UNIX };
+    const char *failed;
 
-    strcpy(a.sun_path, ctl_path);
     ctl_listen_fd = socket(AF_UNIX, SOCK_STREAM, 0);
     FATAL_ON(ctl_listen_fd < 0, 1, "--vtime-control: socket: %m");
-    unlink(ctl_path);
-    FATAL_ON(bind(ctl_listen_fd, (struct sockaddr *)&a, sizeof(a)) < 0, 1, "--vtime-control: bind %s: %m", ctl_path);
-    FATAL_ON(listen(ctl_listen_fd, 1) < 0, 1, "--vtime-control: listen: %m");
+    failed = socket_publish(ctl_listen_fd, ctl_path, 1);
+    FATAL_ON(failed, 1, "--vtime-control: %s %s: %m", failed, ctl_path);
     ctl_owner = getpid();
     atexit(ctl_unlink);     // also when the server stops on an error
     INFO("scenario: control socket %s", ctl_path);

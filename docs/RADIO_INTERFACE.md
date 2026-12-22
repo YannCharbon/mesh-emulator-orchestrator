@@ -37,7 +37,7 @@ work at time t (messages, then own timers) ...
 close the connection and exit
 ```
 
-1. **Connect.** The server listens on a UNIX socket of type `SOCK_SEQPACKET`; its path is the last argument of `wssimserver`. Linux limits such paths to 107 bytes.
+1. **Connect.** The server listens on a UNIX socket of type `SOCK_SEQPACKET`; its path is the last argument of `wssimserver`. Linux limits such paths to 107 bytes. The path appears only when the server accepts connections, so a client may connect as soon as it exists (a path of 107 bytes excepted: it appears an instant before).
 2. **Hello** (`"xh"`, §4.2). It gives the node ID, the flags `VTIME | RADIO_IF` and the interface version. The server refuses a hello it cannot serve by closing the connection (§9).
 3. **Welcome** (`"xw"`, §4.3). The server sends the welcomes once all the nodes of the run (`--vtime=N`) have said hello, one node at a time in ascending ID order. Each welcome starts the node's **first run**, at virtual time `start_us` (0, unless the node is powered up later, §6.3).
 4. **Run.** During a run the client may send radio-state reports, frames and CCA queries, and from version 2 sniff requests and long-preamble frames (§6.7). A run ends when the client sends `"xi"` (idle) with its next deadline.
