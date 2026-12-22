@@ -362,7 +362,7 @@ def test_defaults():
     # A name shared with a record of the run: the flow a phase measured, the counters of the medium
     records = {'flow'}
     left = []
-    files = sorted(glob.glob(os.path.join(SIM, 'scenario*.py')) + glob.glob(os.path.join(SIM, 'scenario_model', '*.py'))
+    files = sorted(glob.glob(os.path.join(SIM, 'scenario*.py'))
                    + glob.glob(os.path.join(SIM, 'stacks', '*.py')) + [os.path.join(SIM, 'report.py')])
     for f in files:
         left += [f'{os.path.basename(f)}:{n} {k}' for n, k in literal_defaults(open(f).read(), fields - records)]

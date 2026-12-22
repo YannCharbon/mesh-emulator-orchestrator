@@ -14,7 +14,7 @@ A stack plugin's own tests live with the plugin.
 usage: test_stacks.py <scratch dir> [<bindir (a virtual-time build)>]
        (scratch dir default: $TMPDIR; files go to <dir>/test_stacks, removed at the end)
 """
-import json, os, shutil, subprocess, sys
+import glob, importlib, json, os, shutil, subprocess, sys
 
 os.environ.pop('WSSIM_STACKS', None)        # this process: the core alone
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -85,6 +85,11 @@ def test_core():
     helpers = [scenario_schema.S, scenario_schema.when, scenario_schema.node_outage, scenario_schema.sel_words,
                scenario_schema.BLOCKS, scenario_schema.NODE_EVENTS, scenario_schema.PICKS, scenario.compress_ids,
                runlog.children, runlog.stats]
+    # scenario_schema is where the names are imported from; its parts, scenario_*.py, hold them
+    parts = [importlib.import_module(os.path.basename(f)[:-3]) for f in glob.glob(os.path.join(SIM, 'scenario_*.py'))]
+    names = [(m, k) for m in parts for k in vars(m) if not k.startswith('__') and hasattr(scenario_schema, k)]
+    check(len(names) > 100 and all(getattr(m, k) is getattr(scenario_schema, k) for m, k in names),
+          'scenario_schema: the same objects as in its parts')
     check(all(helpers) and scenario_schema._node_outage is scenario_schema.node_outage
           and scenario_schema._sel_words is scenario_schema.sel_words,
           'interface 1: the core helpers a plugin may use (§13.4), and their former names')

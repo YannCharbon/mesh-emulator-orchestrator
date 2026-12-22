@@ -175,7 +175,7 @@ Every script of `sim_utils/` belongs to one of three classes. A supported pipeli
 
 | Scripts (under `sim_utils/`) | Class | Use, or where the result is |
 | --- | --- | --- |
-| `scenario.py`, `scenario_schema.py`, `stacks/__init__.py`, `stacks/wisun.py` | supported pipeline | The scenario driver, its schema and its stacks (`docs/SCENARIOS.md`); the controller runs it |
+| `scenario.py`, `scenario_schema.py` and its parts (`scenario_*.py`), `stacks/__init__.py`, `stacks/wisun.py` | supported pipeline | The scenario driver, its schema and its stacks (`docs/SCENARIOS.md`); the controller runs it |
 | `runlog.py`, `report.py`, `mop_log.py`, `topology.py` | supported pipeline | Readers of a run and of topology files, and the run report (`docs/TRAFFIC_AND_REPORT.md`), used by the driver and by stack plugins |
 | `measure.py`, `nslog.py`, `simlib.py` | supported pipeline | One definition each of what several readers compute (shares of the medium's outcomes, current and queues of a window), of the traces taken as join milestones with the epoch of the logs, and of the helpers independent of the stack |
 | `vtime/dag_simple.txt` | supported pipeline | The topology `dag_simple` of the virtual-time runs: `run.sh` without `TOPO`, `migration/analyze.py`, the LFN tests |

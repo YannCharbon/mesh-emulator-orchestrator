@@ -38,7 +38,7 @@ Pieces:
 | Interferers added and removed during the run; `from=`, `until=` | `app_wssimserver/sim_interf.c` ([MEDIUM.md](MEDIUM.md) §13.1) |
 | Power snapshots | `app_wssimserver/sim_power.c` (`pwr_snapshot()`) |
 | Commands in the nodes (`load`, `stats`, `tree`, `iface`) | `app_wsbrd/app_load.c`, `net_stats.c`, `wsbr.c`, `wsrouter.c`; `"xL"` in `app_wshwsim/sl_rf_driver.c` |
-| Vocabulary, schema, blocks, validator, dry check | `sim_utils/scenario_schema.py` |
+| Vocabulary, schema, blocks, validator, dry check | `sim_utils/scenario_schema.py`, which gives the names of its parts: `scenario_vocab.py`, `scenario_fields.py`, `scenario_defaults.py`, `scenario_blocks.py`, `scenario_model.py` (the stacks' items), `scenario_catalog.py` (schema and catalog), `scenario_expansion.py`, `scenario_interferer.py`, `scenario_checks.py`, `scenario_words.py`, `scenario_plan.py` |
 | Driver, command line | `sim_utils/scenario.py`; the classes it shares with the modules it loads: `sim_utils/scenario_base.py` |
 | Examples | `sim_utils/scenarios/*.json` |
 | Stacks: plugin interface and registry, Wi-SUN, radio-interface clients' log reader (§13) | `sim_utils/stacks/`, `sim_utils/stacks/wisun.py`, `sim_utils/mop_log.py` |
