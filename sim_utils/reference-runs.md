@@ -31,21 +31,23 @@ and median (old and new alike): parent selected 135, 94.0 s; authentication done
 bench's measured links, layer 2 and 3 join at 138 / 212 s with the fix against 171 / 245 s without (6 seeds each, no
 fading).
 
-## emu_golden_a7100f2 (current: the golden set of the server and of the central medium)
+## emu_golden_69b0adb (current: the golden set of the server and of the central medium)
 
 | | |
 | --- | --- |
 | What | 13 seeded virtual-time runs with the central medium (seed 1, 360 to 900 virtual seconds): the presets `calibrated`, `basic`, `em4` and `realistic`, interferers, positions with a floor plan, clock drift, the power ledger, stopped and restarted nodes, LFNs, preamble sniffing, clients of the radio interface, a scenario. Every output file of each run, after the normalisation that the script lists |
 | Stack | `nanostack-generic-standalone` d776ecb |
-| Emulator | `mesh-emulator-orchestrator` a7100f2 |
-| Made with | `sim_utils/vtime/server_compare.sh save build-vt <root>/reference-runs/emu_golden_a7100f2`, 22 December 2026 |
+| Emulator | `mesh-emulator-orchestrator` 69b0adb |
+| Made with | `sim_utils/vtime/server_compare.sh save build-vt <root>/reference-runs/emu_golden_69b0adb`, 22 December 2026 |
 | Size | 20 MB, one `.xz` per file: `expected/<case>/<file>.xz`; `expected/SAVED` names the server's sha256 |
-| Compare | `sim_utils/vtime/server_compare.sh compare build-vt <root>/reference-runs/emu_golden_a7100f2` (about 10 s); `sim_utils/check_all.sh` does it by default (`GOLDEN`) |
+| Compare | `sim_utils/vtime/server_compare.sh compare build-vt <root>/reference-runs/emu_golden_69b0adb` (about 10 s); `sim_utils/check_all.sh` does it by default (`GOLDEN`) |
 | Regenerate | check out the two commits above, build `build-vt`, then the `save` command |
 
-It replaces `emu_golden_16d78a4`, made with the programs of 16d78a4. Against that set the runs differ only by the
-files and keys added since: `run.json` and `run_summary.json` in every run, `scenario_events.jsonl` in the scenario's, and
-`format`, `stack`, `settings`, `report`, `plots` and `phase_defaults` in its `scenario_plan.json`.
+It replaces `emu_golden_a7100f2`, made with the programs of a7100f2. Against that set only the run `scenario` differs. The
+driver now asks for the hearing graph at every use; before, its step `leave` was judged with the links of routers 9, 12
+and 13 still at -95 dBm, the level of a `degrade_links` that had ended 10 s before. These routers are now counted in the
+repair (6 routers instead of 3; route repair 95 s instead of 85 s), and the disruption is closed one poll later, at 445 s.
+The other 12 runs are identical.
 
 ## dag_simple_8c5677e (before stack d776ecb)
 

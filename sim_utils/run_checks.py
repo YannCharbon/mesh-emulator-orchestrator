@@ -106,7 +106,7 @@ def main(argv):
     stored = os.path.join(os.path.dirname(work), 'reference-runs')
     words = {'BIN': os.path.realpath(argv[0]), 'WORK': work, 'OUT': out, 'SIM': SIM, 'V': os.path.join(SIM, 'vtime'),
              'RADIO_IF': os.path.join(os.path.dirname(SIM), 'radio_if'), 'PID': str(os.getpid())}
-    for name, default in (('REFERENCE', 'dag_simple_d776ecb'), ('GOLDEN', 'emu_golden_a7100f2')):
+    for name, default in (('REFERENCE', 'dag_simple_d776ecb'), ('GOLDEN', 'emu_golden_69b0adb')):
         words[name] = os.path.realpath(os.environ.get(name) or os.path.join(stored, default))
     absent = {}
     if not os.path.isdir(words['REFERENCE']):

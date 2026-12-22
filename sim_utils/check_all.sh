@@ -22,7 +22,7 @@
 # (sim_utils/reference-runs.md; default: reference-runs/dag_simple_d776ecb
 # beside the work directory). Without them the non-regression is reported as
 # not run. GOLDEN, the baseline directory of server_compare.sh (default:
-# reference-runs/emu_golden_a7100f2 beside the work directory); without it the
+# reference-runs/emu_golden_69b0adb beside the work directory); without it the
 # comparison is reported as not run.
 # One line per check, "PASS", "FAIL" or "NOT RUN", always in the same order
 # (a check that ended is shown once those before it have), then a summary;
