@@ -5,8 +5,9 @@
 # non-regression, the golden set of the server and of the central medium, the
 # stored answers of wssimserver and of the report, the determinism check, the
 # LFN suite, the scenario driver's tests, the run records' tests and the radio
-# interface's tests, each run by its own script exactly as when it is run alone (sim_utils/vtime/README.md, "Classification of the scripts"). This
-# script runs them and summarises; it changes none of them.
+# interface's tests, each run by its own script exactly as when it is run alone
+# (sim_utils/vtime/README.md, "Classification of the scripts"). This script
+# runs them and summarises; it changes none of them.
 #
 # The checks run in four lanes at once, one check after the other in each: the
 # LFN suite (12 of its runs at a time), the runs compared with stored ones (2
@@ -23,7 +24,7 @@
 # (sim_utils/reference-runs.md; default: reference-runs/dag_simple_d776ecb
 # beside the work directory). Without them the non-regression is reported as
 # not run. GOLDEN, the baseline directory of server_compare.sh (default:
-# reference-runs/emu_golden_16d78a4 beside the work directory); without it the
+# reference-runs/emu_golden_a7100f2 beside the work directory); without it the
 # comparison is reported as not run.
 # One line per check, "PASS", "FAIL" or "NOT RUN", always in the same order
 # (a check that ended is shown once those before it have), then a summary;
@@ -36,7 +37,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$OUT" && OUT=$(realpath "$OUT")
 [ -z "$(ls -A "$OUT")" ] || { echo "check_all: $OUT is not empty" >&2; exit 1; }
 REFERENCE=$(realpath -m "${REFERENCE:-$(dirname "$WORK")/reference-runs/dag_simple_d776ecb}")
-GOLDEN=$(realpath -m "${GOLDEN:-$(dirname "$WORK")/reference-runs/emu_golden_16d78a4}")
+GOLDEN=$(realpath -m "${GOLDEN:-$(dirname "$WORK")/reference-runs/emu_golden_a7100f2}")
 V=$HERE/vtime
 FAILED=0; NOTRUN=0; T0=$SECONDS
 RES=$OUT/.results; mkdir "$RES"      # one file per check that has ended: its line

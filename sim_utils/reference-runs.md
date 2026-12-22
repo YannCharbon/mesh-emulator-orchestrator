@@ -2,8 +2,10 @@
 
 Runs kept for byte-for-byte non-regression. They live outside every git
 repository, in `reference-runs/` at the root of the work tree
-(`<root>/reference-runs/` below, not published); this file is the committed
-copy of `reference-runs/README.md`. Everything else is reproducible from its commits,
+(`<root>/reference-runs/` below, not published). This file describes the runs
+that the checks of this repository compare with, their predecessors, and the
+bench measurements that its documents cite; `reference-runs/README.md` is the
+index of that folder. Everything else is reproducible from its commits,
 seed and options: virtual-time runs are deterministic.
 
 ## dag_simple_d776ecb (current)
@@ -28,6 +30,22 @@ and median (old and new alike): parent selected 135, 94.0 s; authentication done
 106.0 s; ready 127, 149.5 s; routers ready per seed 12–14 (median 13). Runs with the central medium do change: on the
 bench's measured links, layer 2 and 3 join at 138 / 212 s with the fix against 171 / 245 s without (6 seeds each, no
 fading).
+
+## emu_golden_a7100f2 (current: the golden set of the server and of the central medium)
+
+| | |
+| --- | --- |
+| What | 13 seeded virtual-time runs with the central medium (seed 1, 360 to 900 virtual seconds): the presets `calibrated`, `basic`, `em4` and `realistic`, interferers, positions with a floor plan, clock drift, the power ledger, stopped and restarted nodes, LFNs, preamble sniffing, clients of the radio interface, a scenario. Every output file of each run, after the normalisation that the script lists |
+| Stack | `nanostack-generic-standalone` d776ecb |
+| Emulator | `mesh-emulator-orchestrator` a7100f2 |
+| Made with | `sim_utils/vtime/server_compare.sh save build-vt <root>/reference-runs/emu_golden_a7100f2`, 22 December 2026 |
+| Size | 20 MB, one `.xz` per file: `expected/<case>/<file>.xz`; `expected/SAVED` names the server's sha256 |
+| Compare | `sim_utils/vtime/server_compare.sh compare build-vt <root>/reference-runs/emu_golden_a7100f2` (about 10 s); `sim_utils/check_all.sh` does it by default (`GOLDEN`) |
+| Regenerate | check out the two commits above, build `build-vt`, then the `save` command |
+
+It replaces `emu_golden_16d78a4`, made with the programs of 16d78a4. Against that set the runs differ only by the
+files and keys added since: `run.json` and `run_summary.json` in every run, `scenario_events.jsonl` in the scenario's, and
+`format`, `stack`, `settings`, `report`, `plots` and `phase_defaults` in its `scenario_plan.json`.
 
 ## dag_simple_8c5677e (before stack d776ecb)
 
