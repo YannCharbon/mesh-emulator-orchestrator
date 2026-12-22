@@ -23,7 +23,7 @@ cmake -S . -B build-vt -G Ninja -DNANOSTACK_PORT=nanostack_port_sim \
 ninja -C build-vt wssimserver wsnode-inproc wsbrd-inproc
 ```
 
-`nanostack_port_sim` defines `NS_PORT_SIM` publicly, so programs can test it. The in-tree build stays on the POSIX port. In a virtual-time build, the split programs (`wsbrd`, `wsnode`, `wshwsim`) are not built until step 2.
+`nanostack_port_sim` defines `NS_PORT_SIM` publicly, so programs can test it. The in-tree build stays on the POSIX port. Only the in-process programs and `wssimserver` run in virtual time. The split programs (`wsbrd`, `wsnode`, `wshwsim`) have no virtual time: a virtual-time build leaves them out of its default target (`ninja -C build-vt wsbrd wsnode wshwsim` still compiles them), and split mode in virtual time (step 2) is deferred.
 
 ## 3. Conductor protocol
 
