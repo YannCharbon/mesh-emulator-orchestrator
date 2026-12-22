@@ -190,6 +190,7 @@ Every script of `sim_utils/` belongs to one of three classes. A supported pipeli
 | `vtime/test_lfn_*.sh`, `vtime/test_radio_off.sh`, `vtime/test_medium_radio.sh` | regression test | The 18 LFN tests and the radio tests, run by `lfn_suite.sh` |
 | `vtime/test_conductor.py`, `vtime/test_power.py`, `vtime/test_sniff.py`, `vtime/test_propagation.py`, `vtime/test_channel.py`, `vtime/test_frame_loss.py`, `vtime/test_interf.py`, `vtime/test_floorplan.py` | regression test | Tests with fake nodes, run by `lfn_suite.sh` |
 | `vtime/test_records.py` | regression test | The structured records of a run against its texts ("The run's record" above) |
+| `vtime/test_report_schema.py` | regression test | The stored reports against `docs/report.schema.json`; with file names, checks these reports |
 | `vtime/determinism.sh` | regression test | Same seed, same logs (`docs/VIRTUAL_TIME.md` §7) |
 | `vtime/test_report.py`, `vtime/test_stacks.py`, `vtime/test_scenario.sh`, `vtime/test_retry_lockstep.sh`, `vtime/test_stack/wssim_stack_echo.py` | regression test | The scenario driver, its stacks, the report and the retry check; the echo stack is the public test stack (`docs/SCENARIOS.md` §13.6) |
 | `vtime/plugin_compare.sh` | regression test | Baselines of the driver's answers, saved and compared |

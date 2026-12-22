@@ -80,6 +80,7 @@ lane_short() {
 	check test_report python3 "$V/test_report.py" "$OUT/test_report"
 	check test_stacks python3 "$V/test_stacks.py" "$OUT/test_stacks" "$BIN"
 	check test_records python3 "$V/test_records.py" "$BIN" "$WORK" "$OUT/test_records"
+	check test_report_schema python3 "$V/test_report_schema.py"
 	check test_retry_lockstep "$V/test_retry_lockstep.sh" "$BIN" "$WORK" "$OUT/test_retry_lockstep"
 	check test_power python3 "$V/test_power.py" "$BIN/wssimserver" "$OUT/test_power"
 	check test_ref_client python3 "$HERE/../radio_if/test_ref_client.py" "$BIN/wssimserver" --logdir "$OUT/test_ref_client"
@@ -104,7 +105,7 @@ for l in lfn stored scenario short; do
 done
 set +m
 
-for c in nonreg_dag_simple server_compare golden_interface golden_report determinism lfn_suite test_report test_stacks \
+for c in nonreg_dag_simple server_compare golden_interface golden_report determinism lfn_suite test_report test_report_schema test_stacks \
 	test_scenario test_records test_retry_lockstep test_ref_client test_mixed test_conductor test_power; do
 	while [ ! -e "$RES/$c" ]; do
 		# No lane left, and no line: never taken for a pass

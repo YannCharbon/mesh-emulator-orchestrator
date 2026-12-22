@@ -1,0 +1,1951 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "wssim-report-1",
+ "title": "Report of an emulator run",
+ "description": "report.json, format \"wssim-report 1\" (docs/TRAFFIC_AND_REPORT.md §5, which its section numbers refer to). Written by sim_utils/report.py; other programs may write the format for runs of their own. Times are virtual seconds since the start of the run unless the name says otherwise. A section or value that a run does not have is null or absent; a reader ignores what it does not know, so properties beyond these are allowed.",
+ "type": "object",
+ "required": [
+  "format",
+  "run"
+ ],
+ "properties": {
+  "format": {
+   "type": "string",
+   "const": "wssim-report 1"
+  },
+  "run_dir": {
+   "type": "string",
+   "description": "The run directory"
+  },
+  "generator": {
+   "type": "string",
+   "description": "The program that wrote the report, when it is not sim_utils/report.py"
+  },
+  "run": {
+   "type": "object",
+   "description": "The run",
+   "properties": {
+    "seed": {
+     "type": "integer"
+    },
+    "nodes": {
+     "type": "integer",
+     "description": "Nodes, the root included"
+    },
+    "routers": {
+     "type": "integer"
+    },
+    "virtual_s": {
+     "type": "number",
+     "description": "Virtual time reached",
+     "x-unit": "s"
+    },
+    "vtime_end_s": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "The end time asked for",
+     "x-unit": "s"
+    },
+    "end_reason": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "wall_s": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Time on the wall",
+     "x-unit": "s"
+    },
+    "conf": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "medium_preset": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "sim_opts": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "More options of the server"
+    },
+    "power_profile": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "load": {
+     "type": "object",
+     "description": "The load_*, stats*, queue_limit and log_level options, as given",
+     "additionalProperties": {
+      "type": "string"
+     }
+    },
+    "scenario": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "The scenario's file"
+    },
+    "stack": {
+     "type": "string",
+     "description": "The protocol stack, when it is not Wi-SUN's"
+    },
+    "not_measured": {
+     "type": "array",
+     "description": "What the writer did not measure, in words",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "seed",
+    "nodes",
+    "virtual_s"
+   ]
+  },
+  "topology": {
+   "type": "object",
+   "description": "The tree at the end of the run",
+   "properties": {
+    "source": {
+     "type": "string",
+     "description": "Where the parents come from"
+    },
+    "br_table_t_s": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "br_table_size": {
+     "type": "integer"
+    },
+    "nodes": {
+     "type": "array",
+     "description": "Per node",
+     "items": {
+      "type": "object",
+      "properties": {
+       "node": {
+        "type": "integer"
+       },
+       "parent": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "hops": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "rank": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "dag_rank": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "children": {
+        "type": "integer"
+       },
+       "subtree": {
+        "type": "integer",
+        "description": "Routers below it"
+       },
+       "rssi_to_parent_dbm": {
+        "type": [
+         "number",
+         "null"
+        ],
+        "description": "The link's level in topology.txt",
+        "x-unit": "dBm"
+       },
+       "rsl_in_dbm": {
+        "type": [
+         "number",
+         "null"
+        ],
+        "description": "The stack's average, received",
+        "x-unit": "dBm"
+       },
+       "rsl_out_dbm": {
+        "type": [
+         "number",
+         "null"
+        ],
+        "description": "The stack's average, sent",
+        "x-unit": "dBm"
+       },
+       "in_br_table": {
+        "type": [
+         "boolean",
+         "null"
+        ]
+       },
+       "position": {
+        "type": [
+         "array",
+         "null"
+        ],
+        "description": "[x, y, z] or [x, y, z, floor]",
+        "items": {
+         "type": "number"
+        }
+       }
+      },
+      "required": [
+       "node"
+      ]
+     }
+    },
+    "hops_histogram": {
+     "type": "object",
+     "description": "Hop count: routers",
+     "additionalProperties": {
+      "type": "integer"
+     }
+    },
+    "unreachable": {
+     "type": "integer"
+    },
+    "max_hops": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "max_children": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "nodes"
+   ]
+  },
+  "join": {
+   "type": "object",
+   "description": "When the routers joined",
+   "properties": {
+    "nodes": {
+     "type": "array",
+     "description": "Per router the first time of each milestone",
+     "items": {
+      "type": "object",
+      "properties": {
+       "node": {
+        "type": "integer"
+       },
+       "instances": {
+        "type": "integer"
+       },
+       "parent": {
+        "type": [
+         "number",
+         "null"
+        ],
+        "x-unit": "s"
+       },
+       "auth_ok": {
+        "type": [
+         "number",
+         "null"
+        ],
+        "x-unit": "s"
+       },
+       "operational": {
+        "type": [
+         "number",
+         "null"
+        ],
+        "x-unit": "s"
+       },
+       "ready": {
+        "type": [
+         "number",
+         "null"
+        ],
+        "x-unit": "s"
+       }
+      },
+      "required": [
+       "node"
+      ]
+     }
+    },
+    "ready": {
+     "type": "integer"
+    },
+    "of": {
+     "type": "integer"
+    },
+    "ready_median_s": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "x-unit": "s"
+    },
+    "last_ready_s": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "x-unit": "s"
+    },
+    "operational": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "nodes"
+   ]
+  },
+  "traffic": {
+   "type": [
+    "object",
+    "null"
+   ],
+   "description": "The application load; null without",
+   "properties": {
+    "window_s": {
+     "type": "array",
+     "description": "[first send, end of the counted window]",
+     "items": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    },
+    "tail_s": {
+     "type": "number"
+    },
+    "flows": {
+     "type": "object",
+     "description": "Per flow (up, down, mcast, p2p)",
+     "additionalProperties": {
+      "$ref": "#/$defs/flow"
+     }
+    },
+    "skipped": {
+     "type": "integer"
+    },
+    "steps": {
+     "type": "array",
+     "description": "Per load step (§5.2)",
+     "items": {
+      "type": "object",
+      "properties": {
+       "tag": {
+        "type": "integer"
+       },
+       "label": {
+        "type": "string"
+       },
+       "t_from_s": {
+        "type": "number"
+       },
+       "t_to_s": {
+        "type": "number"
+       },
+       "flows": {
+        "type": "object",
+        "description": "Per flow (up, down, mcast, p2p)",
+        "additionalProperties": {
+         "$ref": "#/$defs/flow"
+        }
+       },
+       "queues": {
+        "type": [
+         "object",
+         "null"
+        ],
+        "properties": {
+         "mean_max": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "mean_max_node": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         },
+         "drops": {
+          "type": "integer"
+         },
+         "give_up": {
+          "type": "integer"
+         },
+         "retries_per_frame": {
+          "type": [
+           "number",
+           "null"
+          ]
+         }
+        }
+       },
+       "rate_pps": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "interval_s": {
+        "type": [
+         "number",
+         "null"
+        ]
+       }
+      },
+      "required": [
+       "tag",
+       "flows"
+      ]
+     }
+    },
+    "saturation": {
+     "type": "object",
+     "description": "§5.3",
+     "properties": {
+      "criterion": {
+       "type": "string"
+      },
+      "saturated_step": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "last_good_step": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "flows": {
+       "type": "object",
+       "description": "Per flow",
+       "additionalProperties": {
+        "type": "object",
+        "properties": {
+         "saturated_step": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         },
+         "last_good_step": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         },
+         "saturated_offered_pps": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "capacity_offered_pps": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "capacity_delivered_pps": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "max_delivered_pps": {
+          "type": [
+           "number",
+           "null"
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    "light_load": {
+     "type": "object",
+     "description": "The first load step",
+     "properties": {
+      "tag": {
+       "type": "integer"
+      },
+      "label": {
+       "type": "string"
+      },
+      "flows": {
+       "type": "object",
+       "description": "Per flow",
+       "additionalProperties": {
+        "type": "object",
+        "properties": {
+         "sent": {
+          "type": "integer"
+         },
+         "pdr": {
+          "type": [
+           "number",
+           "null"
+          ],
+          "description": "Delivery ratio",
+          "x-unit": "ratio"
+         },
+         "rtt_ms": {
+          "$ref": "#/$defs/stats"
+         },
+         "rtt_ms_by_hops": {
+          "type": "object",
+          "description": "Per hop count",
+          "additionalProperties": {
+           "$ref": "#/$defs/stats"
+          }
+         },
+         "latency_ms": {
+          "$ref": "#/$defs/stats"
+         },
+         "latency_ms_by_hops": {
+          "type": "object",
+          "description": "Per hop count",
+          "additionalProperties": {
+           "$ref": "#/$defs/stats"
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "queue_warning": {
+     "type": "object",
+     "description": "§6.1",
+     "properties": {
+      "text": {
+       "type": "string"
+      },
+      "al_q_peak": {
+       "type": "integer"
+      },
+      "node": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "steps": {
+       "type": "array",
+       "items": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   "required": [
+    "flows"
+   ]
+  },
+  "nodes": {
+   "type": "object",
+   "description": "Per-node counters over the load period, and the bottlenecks (§5.4)",
+   "properties": {
+    "window_s": {
+     "type": "array",
+     "description": "[from, to]",
+     "items": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    },
+    "score": {
+     "type": "string",
+     "description": "How the score is made"
+    },
+    "table": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "node": {
+        "type": "integer"
+       },
+       "hops": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "children": {
+        "type": "integer"
+       },
+       "subtree": {
+        "type": "integer"
+       },
+       "mac_q_mean": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "al_q_mean": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "retries_per_frame": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "collision_share": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "loss": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "score": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "mac_q_peak": {
+        "type": "integer"
+       },
+       "al_q_peak": {
+        "type": "integer"
+       },
+       "queue_drops": {
+        "type": "integer"
+       },
+       "mac_tx": {
+        "type": "integer"
+       },
+       "uc_frames": {
+        "type": "integer"
+       },
+       "give_up": {
+        "type": "integer"
+       },
+       "sock_tx_fail": {
+        "type": "integer"
+       },
+       "retry_attempts": {
+        "type": "integer"
+       },
+       "cca_attempts": {
+        "type": "integer"
+       },
+       "cca_fail": {
+        "type": "integer"
+       },
+       "rx": {
+        "type": "integer"
+       },
+       "parent_changes": {
+        "type": "integer"
+       },
+       "parent_tx_fail": {
+        "type": "integer"
+       },
+       "no_route": {
+        "type": "integer"
+       },
+       "retries": {
+        "type": "integer"
+       },
+       "uc_retry_hist": {
+        "type": "array",
+        "description": "Unicast frames by number of retries",
+        "items": {
+         "type": "integer"
+        }
+       },
+       "give_up_by_reason": {
+        "type": "object",
+        "additionalProperties": {
+         "type": "integer"
+        }
+       },
+       "control_messages": {
+        "$ref": "#/$defs/control_messages"
+       },
+       "heard": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "collisions": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "sent": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "lost": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "reasons": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      },
+      "required": [
+       "node"
+      ]
+     }
+    },
+    "top_bottlenecks": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "node": {
+        "type": "integer"
+       },
+       "score": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "reasons": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      },
+      "required": [
+       "node"
+      ]
+     }
+    }
+   },
+   "required": [
+    "table"
+   ]
+  },
+  "network": {
+   "type": "object",
+   "description": "Totals over the nodes",
+   "properties": {
+    "mac_frames": {
+     "type": "integer"
+    },
+    "mac_unicast_frames": {
+     "type": "integer"
+    },
+    "give_up": {
+     "type": "integer"
+    },
+    "sock_tx_fail": {
+     "type": "integer"
+    },
+    "queue_drops": {
+     "type": "integer"
+    },
+    "retries": {
+     "type": "integer"
+    },
+    "parent_changes": {
+     "type": "integer"
+    },
+    "retries_per_frame": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "collisions": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "loss": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Lost / sent over the routers' packets",
+     "x-unit": "ratio"
+    },
+    "control_messages": {
+     "$ref": "#/$defs/control_messages"
+    }
+   }
+  },
+  "medium": {
+   "type": "object",
+   "description": "The medium's totals",
+   "properties": {
+    "outcomes": {
+     "type": "object",
+     "description": "Per outcome: receptions (MEDIUM.md §7)",
+     "additionalProperties": {
+      "type": "integer"
+     }
+    },
+    "loss_share": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Lost / heard while listening",
+     "x-unit": "ratio"
+    },
+    "collision_share": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "(interference + captured + busy) / heard",
+     "x-unit": "ratio"
+    },
+    "frames_sent": {
+     "type": "integer"
+    },
+    "frames_delivered": {
+     "type": "integer"
+    },
+    "wakes": {
+     "type": "integer"
+    },
+    "reached_s": {
+     "type": "number"
+    },
+    "wall_s": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "preset": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "cca_queries": {
+     "type": "integer"
+    },
+    "cca_with_frame": {
+     "type": "integer"
+    },
+    "end_reason": {
+     "type": "string"
+    },
+    "destroyed": {
+     "type": "object",
+     "description": "Frames destroyed by --medium-loss and --medium-loss-burst",
+     "properties": {
+      "random": {
+       "type": "integer"
+      },
+      "bursts": {
+       "type": "integer"
+      }
+     }
+    }
+   }
+  },
+  "power": {
+   "type": [
+    "object",
+    "null"
+   ],
+   "description": "The power ledger; null without",
+   "properties": {
+    "run_time_s": {
+     "type": "number"
+    },
+    "profiles": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "nodes": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "node": {
+        "type": "integer"
+       },
+       "avg_current_ma": {
+        "type": "number",
+        "description": "Average current",
+        "x-unit": "mA"
+       },
+       "charge_uc": {
+        "type": "number",
+        "x-unit": "uC"
+       },
+       "energy_mj": {
+        "type": [
+         "number",
+         "null"
+        ],
+        "x-unit": "mJ"
+       },
+       "time_share": {
+        "type": "object",
+        "description": "Share of the time, per state",
+        "additionalProperties": {
+         "type": [
+          "number",
+          "null"
+         ]
+        }
+       },
+       "charge_share": {
+        "type": "object",
+        "description": "Share of the charge, per state",
+        "additionalProperties": {
+         "type": [
+          "number",
+          "null"
+         ]
+        }
+       },
+       "battery_life_years": {
+        "type": [
+         "number",
+         "null"
+        ]
+       }
+      },
+      "required": [
+       "node",
+       "avg_current_ma"
+      ]
+     }
+    },
+    "totals": {
+     "type": "object",
+     "properties": {
+      "routers_mean_ma": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "routers_max_ma": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "network_charge_c": {
+       "type": [
+        "number",
+        "null"
+       ]
+      }
+     }
+    }
+   },
+   "required": [
+    "nodes",
+    "totals"
+   ]
+  },
+  "scenario": {
+   "type": "object",
+   "description": "The scenario, from scenario_result.json (docs/SCENARIOS.md §7)",
+   "properties": {
+    "name": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "status": {
+     "type": "string"
+    },
+    "summary": {
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "phases": {
+     "type": "array",
+     "items": {
+      "type": "object"
+     }
+    },
+    "events": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "t_s": {
+        "type": "number"
+       },
+       "text": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "t_s",
+       "text"
+      ]
+     }
+    },
+    "labels": {
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    "user_steps": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "object"
+     }
+    }
+   },
+   "required": [
+    "status"
+   ]
+  },
+  "series": {
+   "type": [
+    "object",
+    "null"
+   ],
+   "description": "Time series (§5.6)",
+   "properties": {
+    "window_s": {
+     "type": "number"
+    },
+    "flow": {
+     "type": "string"
+    },
+    "columns": {
+     "type": "object",
+     "description": "Per column",
+     "additionalProperties": {
+      "type": "object",
+      "properties": {
+       "unit": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "title": {
+        "type": "string"
+       },
+       "description": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "title"
+      ]
+     }
+    },
+    "windows": {
+     "type": "array",
+     "description": "One row per window",
+     "items": {
+      "$ref": "#/$defs/window_row"
+     }
+    },
+    "steps": {
+     "type": "array",
+     "description": "One row per phase or load level",
+     "items": {
+      "$ref": "#/$defs/step_row"
+     }
+    }
+   },
+   "required": [
+    "window_s",
+    "columns",
+    "windows"
+   ]
+  },
+  "plots": {
+   "type": "array",
+   "description": "The scenario's plots, resolved (§5.7)",
+   "items": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string"
+     },
+     "x": {
+      "$ref": "#/$defs/axis"
+     },
+     "y": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/axis"
+      }
+     },
+     "points": {
+      "enum": [
+       "windows",
+       "steps"
+      ]
+     },
+     "kind": {
+      "enum": [
+       "line",
+       "scatter"
+      ]
+     },
+     "steps": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "items": {
+       "type": "string"
+      }
+     },
+     "series": {
+      "type": "array",
+      "description": "Per y column",
+      "items": {
+       "type": "object",
+       "properties": {
+        "column": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "unit": {
+         "type": "string"
+        },
+        "points": {
+         "type": "array",
+         "description": "[x, y]",
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "number"
+          }
+         }
+        },
+        "labels": {
+         "type": "array",
+         "items": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        }
+       },
+       "required": [
+        "column",
+        "points"
+       ]
+      }
+     }
+    },
+    "required": [
+     "x",
+     "y",
+     "series"
+    ]
+   }
+  },
+  "stack": {
+   "type": "object",
+   "description": "A stack's own sections, shown as they are: text already formatted by the writer",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "figures": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "label": {
+        "type": "string"
+       },
+       "value": {
+        "type": "string"
+       },
+       "detail": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "attention": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "label",
+       "value"
+      ]
+     }
+    },
+    "sections": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "title": {
+        "type": "string"
+       },
+       "paragraphs": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "tables": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "title": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "columns": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "rows": {
+           "type": "array",
+           "items": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           }
+          }
+         },
+         "required": [
+          "columns",
+          "rows"
+         ]
+        }
+       }
+      },
+      "required": [
+       "title"
+      ]
+     }
+    }
+   },
+   "required": [
+    "id",
+    "name"
+   ]
+  }
+ },
+ "$defs": {
+  "stats": {
+   "type": "object",
+   "description": "n values; without any, only n",
+   "properties": {
+    "n": {
+     "type": "integer"
+    },
+    "min": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "x-unit": "ms"
+    },
+    "mean": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "x-unit": "ms"
+    },
+    "p50": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "x-unit": "ms"
+    },
+    "p95": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "x-unit": "ms"
+    },
+    "max": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "x-unit": "ms"
+    }
+   },
+   "required": [
+    "n"
+   ]
+  },
+  "flow": {
+   "type": "object",
+   "description": "A flow's figures (§5.1)",
+   "properties": {
+    "sent": {
+     "type": "integer"
+    },
+    "send_errors": {
+     "type": "integer"
+    },
+    "delivered": {
+     "type": "integer"
+    },
+    "echoed": {
+     "type": "integer"
+    },
+    "echoed_flow": {
+     "type": "boolean"
+    },
+    "bytes": {
+     "type": "integer"
+    },
+    "pdr": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Delivery ratio",
+     "x-unit": "ratio"
+    },
+    "delivery": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "delivered / sent",
+     "x-unit": "ratio"
+    },
+    "receptions": {
+     "type": "integer"
+    },
+    "expected_receptions": {
+     "type": "integer"
+    },
+    "rtt_ms": {
+     "$ref": "#/$defs/stats"
+    },
+    "latency_ms": {
+     "$ref": "#/$defs/stats"
+    },
+    "rtt_ms_by_hops": {
+     "type": "object",
+     "description": "Per hop count",
+     "additionalProperties": {
+      "$ref": "#/$defs/stats"
+     }
+    },
+    "latency_ms_by_hops": {
+     "type": "object",
+     "description": "Per hop count",
+     "additionalProperties": {
+      "$ref": "#/$defs/stats"
+     }
+    },
+    "offered_pps": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Sent per second",
+     "x-unit": "packets/s"
+    },
+    "delivered_pps": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Delivered per second",
+     "x-unit": "packets/s"
+    },
+    "offered_bps": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Payload bits sent per second",
+     "x-unit": "bit/s"
+    }
+   },
+   "required": [
+    "sent",
+    "pdr"
+   ]
+  },
+  "control_messages": {
+   "type": "object",
+   "description": "Control messages sent",
+   "properties": {
+    "dis": {
+     "type": "integer"
+    },
+    "dio": {
+     "type": "integer"
+    },
+    "dao": {
+     "type": "integer"
+    }
+   }
+  },
+  "axis": {
+   "type": "object",
+   "description": "A column of the series",
+   "properties": {
+    "column": {
+     "type": "string"
+    },
+    "title": {
+     "type": "string"
+    },
+    "unit": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "column"
+   ]
+  },
+  "window_row": {
+   "type": "object",
+   "description": "A row of the series: every column, null when not measured",
+   "properties": {
+    "t_start_s": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Start",
+     "x-unit": "s"
+    },
+    "t_end_s": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "End",
+     "x-unit": "s"
+    },
+    "t_mid_s": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Time",
+     "x-unit": "s"
+    },
+    "step_index": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "description": "Step"
+    },
+    "offered_pps": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Offered load",
+     "x-unit": "packets/s"
+    },
+    "delivered_pps": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Delivered load",
+     "x-unit": "packets/s"
+    },
+    "pdr": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Delivery ratio",
+     "x-unit": "ratio"
+    },
+    "loss": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Loss",
+     "x-unit": "ratio"
+    },
+    "rtt.min_ms": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "RTT min",
+     "x-unit": "ms"
+    },
+    "rtt.mean_ms": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "RTT mean",
+     "x-unit": "ms"
+    },
+    "rtt.p95_ms": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "RTT p95",
+     "x-unit": "ms"
+    },
+    "rtt.max_ms": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "RTT max",
+     "x-unit": "ms"
+    },
+    "latency.mean_ms": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "One-way delay mean",
+     "x-unit": "ms"
+    },
+    "latency.p95_ms": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "One-way delay p95",
+     "x-unit": "ms"
+    },
+    "mac.retries": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "MAC retries",
+     "x-unit": "retries"
+    },
+    "mac.retries_per_frame": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "MAC retries per frame",
+     "x-unit": "retries"
+    },
+    "medium.collisions": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Collisions",
+     "x-unit": "frames"
+    },
+    "medium.collision_share": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Collision share",
+     "x-unit": "ratio"
+    },
+    "queue.mean_max": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Highest mean queue depth",
+     "x-unit": "frames"
+    },
+    "power.min_ma": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Current min",
+     "x-unit": "mA"
+    },
+    "power.mean_ma": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Current mean",
+     "x-unit": "mA"
+    },
+    "power.max_ma": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Current max",
+     "x-unit": "mA"
+    },
+    "power.max_node": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "description": "Highest-current router"
+    },
+    "power.br_ma": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Border router current",
+     "x-unit": "mA"
+    },
+    "mesh.joined_fraction": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Joined routers",
+     "x-unit": "ratio"
+    },
+    "step_name": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "phase": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "t_start_s",
+    "t_end_s"
+   ]
+  },
+  "step_row": {
+   "type": "object",
+   "description": "A row of the series for a phase or load level",
+   "properties": {
+    "t_start_s": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Start",
+     "x-unit": "s"
+    },
+    "t_end_s": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "End",
+     "x-unit": "s"
+    },
+    "t_mid_s": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Time",
+     "x-unit": "s"
+    },
+    "step_index": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "description": "Step"
+    },
+    "offered_pps": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Offered load",
+     "x-unit": "packets/s"
+    },
+    "delivered_pps": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Delivered load",
+     "x-unit": "packets/s"
+    },
+    "pdr": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Delivery ratio",
+     "x-unit": "ratio"
+    },
+    "loss": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Loss",
+     "x-unit": "ratio"
+    },
+    "rtt.min_ms": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "RTT min",
+     "x-unit": "ms"
+    },
+    "rtt.mean_ms": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "RTT mean",
+     "x-unit": "ms"
+    },
+    "rtt.p95_ms": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "RTT p95",
+     "x-unit": "ms"
+    },
+    "rtt.max_ms": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "RTT max",
+     "x-unit": "ms"
+    },
+    "latency.mean_ms": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "One-way delay mean",
+     "x-unit": "ms"
+    },
+    "latency.p95_ms": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "One-way delay p95",
+     "x-unit": "ms"
+    },
+    "mac.retries": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "MAC retries",
+     "x-unit": "retries"
+    },
+    "mac.retries_per_frame": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "MAC retries per frame",
+     "x-unit": "retries"
+    },
+    "medium.collisions": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Collisions",
+     "x-unit": "frames"
+    },
+    "medium.collision_share": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Collision share",
+     "x-unit": "ratio"
+    },
+    "queue.mean_max": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Highest mean queue depth",
+     "x-unit": "frames"
+    },
+    "power.min_ma": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Current min",
+     "x-unit": "mA"
+    },
+    "power.mean_ma": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Current mean",
+     "x-unit": "mA"
+    },
+    "power.max_ma": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Current max",
+     "x-unit": "mA"
+    },
+    "power.max_node": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "description": "Highest-current router"
+    },
+    "power.br_ma": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Border router current",
+     "x-unit": "mA"
+    },
+    "mesh.joined_fraction": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "description": "Joined routers",
+     "x-unit": "ratio"
+    },
+    "step_name": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "phase": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "label": {
+     "type": "string"
+    },
+    "iteration": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "rate_pps": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "kind": {
+     "enum": [
+      "phase",
+      "level"
+     ]
+    }
+   },
+   "required": [
+    "t_start_s",
+    "t_end_s"
+   ]
+  }
+ }
+}

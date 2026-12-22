@@ -123,6 +123,8 @@ In the split programs (`wsbrd`, `wsnode` with `wshwsim`) the MAC runs in `wshwsi
 
 `python3 sim_utils/report.py <run dir> [--json OUT] [--top N] [--pdr-min R] [--latency-factor F] [--tail S] [--window S] [--quiet]`, run by `run.sh` at the end (§2.1). It streams every log once: 4.4 s for a 150-node, 1955-s run with 1.7 GB of logs. Times are virtual seconds since the start of the run unless the name says otherwise; `null` when a value does not exist.
 
+The same as data, for programs: [report.schema.json](report.schema.json) (JSON Schema). A report of another program in this format also has `generator` and may have `stack` (its own sections, already formatted). `python3 sim_utils/vtime/test_report_schema.py [--strict] <report.json>...` checks files against it.
+
 | Key | Content |
 | --- | --- |
 | `format`, `run_dir` | `"wssim-report 1"`, the run directory |
