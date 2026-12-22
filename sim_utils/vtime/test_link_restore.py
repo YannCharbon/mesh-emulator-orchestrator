@@ -95,7 +95,11 @@ RESTORE = [f"unlink-change {a} {b}" for a, b in PAIRS] + ["levels", "run_until 4
 TOPO = ["-g", "0,1:-50", "-g", "1,0:-62", "-g", "1,2:-55", "-g", "1,3", "-g", "0,3:-60"]
 
 
-def verify(options, name):
+def link_lines(out):
+    return [ln[ln.index("virtual time: link"):] for ln in out.splitlines() if "virtual time: link" in ln]
+
+
+def verify(options, name, restored):
     c, heard, out = run(options, DEGRADE + RESTORE)
     before, during, after = c.levels
     check(c.of("unlink-change") == ["ok"] * 3, f"{name}: {c.answers}")
@@ -103,14 +107,17 @@ def verify(options, name):
     check(all(during[k] == (-95 if k in changed else before[k]) for k in before), f"{name}: during {during}")
     check(after == before, f"{name}: {before} before, {after} after")
     check(heard[0] and heard[1] != heard[0] and heard[2] == heard[0], f"{name}: received {heard}")
-    lines = [ln for ln in out.splitlines() if " link " in ln and "dBm" in ln]
-    check(len(lines) == 3, f"{name}: only the three changes are logged: {lines}")
+    want = [f"virtual time: link {a}-{b} at -95.0 dBm from 0.090000 s" for a, b in PAIRS]
+    # {}: the level of 1-2 in the server's map before the change
+    want += [f"virtual time: link {x.format(before[(1, 2)])} from 0.190000 s" for x in restored]
+    check(link_lines(out) == want, f"{name}: logged {link_lines(out)}, want {want}")
     return before, heard
 
 
 def test_topology():
     """Asymmetric levels, and 1-3 without one (0 dBm, a perfect link)."""
-    before, _ = verify(TOPO, "topology")
+    before, _ = verify(TOPO, "topology", ["0-1 restored: -62.0 dBm at 0, -50.0 dBm at 1", "1-2 at -55.0 dBm",
+                                          "1-3 restored: no level at 1, no level at 3"])
     check([before[k] for k in ((0, 1), (1, 0), (1, 3), (3, 1))] == [-50, -62, 0, 0], f"levels {before}")
 
 
@@ -125,7 +132,8 @@ def test_positions():
     """The model's links follow the TX power again; 1-3, below the cutoff, is
     out of the graph again; 0-1 has -g values and stays without the model."""
     before, heard = verify([positions(), "--prop-model=logdist", "--prop-tx-dbm=14", "-g", "0,1:-50", "-g", "1,0:-62"],
-                           "positions")
+                           "positions", ["0-1 restored: -62.0 dBm at 0, -50.0 dBm at 1", "1-2 at {:.1f} dBm",
+                                         "1-3 restored: not heard at 1, not heard at 3"])
     want = {(1, 2): before[(1, 2)] + 6, (0, 1): -50, (1, 0): -62}       # sent at 20 dBm
     check(all(abs(heard[0].get(k, 0) - x) < 0.01 for k, x in want.items()), f"{heard[0]}, want {want}")
     check((1, 3) not in heard[0] and (1, 3) not in heard[2], f"1-3 heard: {heard}")
@@ -134,23 +142,28 @@ def test_positions():
 def test_first_state():
     """The state kept is the one before the first change, forgotten once
     restored; a scheduled --vtime-link is the network's own and stays."""
-    c, _, _ = run(TOPO + ["--vtime-link=1:2:0.15:-77"],
+    c, _, out = run(TOPO + ["--vtime-link=1:2:0.15:-77"],
                   ["levels", "run_until 90000", "link 1 0 -80", "link 0 1 -90", "link 1 2 -95", "unlink-change 1 0", "levels",
                    "unlink-change 0 1", "link 0 1 -91", "unlink-change 0 1", "run_until 190000", "unlink-change 2 1",
                    "levels", "quit"])
     first, once, end = c.levels
     check([a.split()[0] for a in c.of("unlink-change")] == ["ok", "err", "ok", "ok"], f"{c.answers}")
+    lines = [ln for ln in link_lines(out) if "restored" in ln or " 2-1 " in ln]
+    check(lines == ["virtual time: link 1-0 restored: -50.0 dBm at 1, -62.0 dBm at 0 from 0.090000 s",
+                    "virtual time: link 0-1 restored: -62.0 dBm at 0, -50.0 dBm at 1 from 0.090000 s",
+                    "virtual time: link 2-1 at -77.0 dBm from 0.190000 s"], f"in the order of the command: {lines}")
     check((once[(0, 1)], once[(1, 0)]) == (-50, -62), f"0-1 after two changes: {once}")
     check(end == {**first, (1, 2): -77, (2, 1): -77}, f"{first} at first, {end} at the end")
 
 
 def test_errors():
     """A pair never changed, a change refused, and bad arguments."""
-    c, _, _ = run(TOPO, ["levels", "run_until 90000", "unlink-change 0 1", "link 2 3 -95", "unlink-change 2 3",
+    c, _, out = run(TOPO, ["levels", "run_until 90000", "unlink-change 0 1", "link 2 3 -95", "unlink-change 2 3",
                          "unlink-change 0", "unlink-change 0 x", "unlink-change 0 1 2", "levels", "quit"])
     check(all(a.startswith("err ") for a in c.of("unlink-change") + c.of("link")), f"{c.answers}")
     check(c.of("unlink-change")[0] == "err link 0-1 was not changed", f"{c.answers}")
     check(c.levels[0] == c.levels[1], f"{c.levels}")
+    check(not link_lines(out), f"nothing logged: {link_lines(out)}")
 
 
 class Args:

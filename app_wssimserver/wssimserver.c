@@ -2491,6 +2491,34 @@ static void link_state_set(struct ctxt *ctxt, const struct link_state *l)
     }
 }
 
+// The level that the state gives at one node of the pair ("no level": a
+// perfect link; "not heard": outside the hearing graph)
+static const char *link_level_str(const struct link_state *l, int node, char *buf, size_t size)
+{
+    int i = l->node[1] == node;
+
+    if (!l->heard[!i])
+        return "not heard";
+    if (!l->rssi[i])
+        return "no level";
+    snprintf(buf, size, "%.1f dBm", l->rssi[i]);
+    return buf;
+}
+
+// The restoration of the pair a-b in the log: as a "link" that sets it when
+// one line of that form says it all, else with each direction
+static void link_state_log(const struct link_state *l, int a, int b)
+{
+    char at_a[32], at_b[32];
+
+    if (l->heard[0] && l->heard[1] && l->rssi[0] && l->rssi[0] == l->rssi[1])
+        INFO("virtual time: link %d-%d at %.1f dBm from %s", a, b, l->rssi[0], vt_time_str(vt_now));
+    else
+        INFO("virtual time: link %d-%d restored: %s at %d, %s at %d from %s", a, b,
+             link_level_str(l, a, at_a, sizeof(at_a)), a, link_level_str(l, b, at_b, sizeof(at_b)), b,
+             vt_time_str(vt_now));
+}
+
 // The kept state of the pair a-b, or NULL: "link" did not change it
 static struct link_state *ctl_link_find(int a, int b)
 {
@@ -2644,7 +2672,7 @@ static int ctl_command(struct ctxt *ctxt, char *line, struct nsim_welcome *welco
         return 0;
     }
     if (!strcmp(cmd, "unlink-change")) {
-        // The pair as it was before its first "link" (nothing is logged)
+        // The pair as it was before its first "link"
         struct link_state *l;
         int src = ctl_id(ctl_word(&rest)), dst = ctl_id(ctl_word(&rest));
         if (src < 0 || dst < 0 || *rest) {
@@ -2657,6 +2685,7 @@ static int ctl_command(struct ctxt *ctxt, char *line, struct nsim_welcome *welco
             return 0;
         }
         link_state_set(ctxt, l);
+        link_state_log(l, src, dst);
         *l = ctl_links[--ctl_links_n];
         ctl_answer("ok");
         return 0;
