@@ -76,3 +76,21 @@ def levels(path):
                         out[a, b] = level
                         given.discard((a, b))
     return out
+
+
+def positions(path, storey_m=None, partial=True):
+    """{node: [x, y, z(, storey)]} of a positions file ("ID X Y Z [STOREY]" per line, docs/MEDIUM.md §11). The storey
+    is the file's; a line without one has none, or with storey_m (metres) the nearest to its height. A file that cannot
+    be read to its end gives what precedes the fault, or without partial nothing."""
+    pos = {}
+    try:
+        with open(path) as f:
+            for line in f:
+                w = line.split('#')[0].split()
+                if len(w) >= 4:
+                    x, y, z = map(float, w[1:4])
+                    storey = [int(w[4])] if len(w) >= 5 else [] if storey_m is None else [round(z / storey_m)]
+                    pos[int(w[0])] = [x, y, z] + storey
+    except (OSError, ValueError):
+        return pos if partial else {}
+    return pos

@@ -5,10 +5,10 @@ run's frames.txt (wssimserver --vtime-frames, run.sh FRAMES=1).
 Used by the test_lfn_*.sh scripts (python3 - ... with sys.path set to this
 directory); the standard library only.
 """
-import re
+import os, re, sys
 
-T0 = 1700000000.0
-ANSI = re.compile(r'\x1b\[[0-9;]*m')
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from nslog import EPOCH_S as T0, stamped_lines  # noqa: E402
 
 
 class Checks:
@@ -36,13 +36,7 @@ def lines(path, offset=0.0):
     """(seconds since the run's start, message without colours) per line.
     offset is added to the time of every line (an instance started later
     prints its first run's lines at time 0: see restart_offset())."""
-    with open(path, errors='replace') as f:
-        for line in f:
-            t, _, msg = line.partition(' ')
-            try:
-                yield float(t) - T0 + offset, ANSI.sub('', msg.rstrip('\n'))
-            except ValueError:
-                pass
+    return stamped_lines(path, T0, offset)
 
 
 def mac(i):

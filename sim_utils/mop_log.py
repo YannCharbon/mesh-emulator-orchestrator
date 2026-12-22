@@ -22,7 +22,7 @@ library only.
 import json, os, re
 
 import runinfo
-from runlog import Tail
+from simlib import Tail
 
 IF_LOG_RE = re.compile(r'^if(\d+)(?:\.r(\d+))?\.log$')
 

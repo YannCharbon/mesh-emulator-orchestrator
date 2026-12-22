@@ -38,9 +38,8 @@ BR_PERIOD=${BR_PERIOD:-60}; LFN_PERIOD=${LFN_PERIOD:-90}
 STEADY_FROM=${STEADY_FROM:-600}; JOIN_MAX=${JOIN_MAX:-600}
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/test_common.sh" || exit 1; test_outdir
-DAG=$(grep '^DAG_SIMPLE=' "$HERE/run.sh" | cut -d'"' -f2)
 LFN_EDGES="15,6:-50 15,4:-70 16,11:-50 16,8:-65 17,12:-50 17,13:-60 18,14:-50 18,10:-60 19,5:-55 19,2:-70 20,3:-55 20,0:-85 20,8:-75"
-tr ' ' '\n' <<< "$DAG $LFN_EDGES" > "$OUT.topo"
+{ cat "$HERE/dag_simple.txt"; tr ' ' '\n' <<< "$LFN_EDGES"; } > "$OUT.topo"
 LFNS="15 16 17 18 19 20"
 lfn_addr() { printf 'fd12:3456::302:304:506:%x' "$1"; }
 BR_ADDR=fd12:3456::1615:16ff:fe17:1819

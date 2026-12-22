@@ -193,7 +193,6 @@ if [ -n "${POWER:-}" ]; then
 	POWER=$(realpath "$POWER") && [ -f "$POWER" ] || { echo "run.sh: no power profile ${POWER:-}" >&2; exit 1; }
 fi
 NSIM_EPOCH_S=1700000000
-DAG_SIMPLE="0,1:-34.0 0,2:-36.0 0,3:-71.0 2,4:-21.0 2,5:-45.0 4,6:-2.0 0,7:-80.0 1,7:-39.0 4,7:-67.0 0,8:-16.0 3,8:-41.0 5,8:-80.0 7,8:-12.0 3,9:-56.0 4,9:-20.0 7,9:-33.0 8,9:-21.0 7,10:-29.0 8,11:-22.0 9,12:-30.0 9,13:-74.0 10,14:-59.0"
 
 mkdir -p "$OUT" || exit 1
 OUT=$(realpath "$OUT")
@@ -209,7 +208,7 @@ if [ -n "${TOPO:-}" ]; then
 		echo "run.sh: $TOPO: one a,b:rssi per line (above: lines with spaces)" >&2; exit 1
 	fi
 else
-	tr ' ' '\n' <<< "$DAG_SIMPLE" > "$OUT/topology.txt"
+	cat "$SIMUTILS/vtime/dag_simple.txt" > "$OUT/topology.txt" || exit 1
 fi
 declare -A IFN      # clients of the radio interface
 for i in ${IF_NODES:-}; do IFN[$i]=1; done

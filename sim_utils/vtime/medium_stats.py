@@ -53,18 +53,9 @@ import collections, math, os, re, statistics, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 import runinfo  # noqa: E402
+from measure import COLLISIONS, LOSSES, OUTCOMES, medium_shares  # noqa: E402
+from nslog import ANSI, JOIN_MILESTONES as MILESTONES, stamped_lines as log_lines  # noqa: E402
 
-OUTCOMES = ['ok', 'noise', 'interference', 'captured', 'below_lock', 'busy',
-            'not_listening', 'tx_abort', 'left']
-LOSSES = ['noise', 'interference', 'captured', 'below_lock', 'busy', 'tx_abort', 'left']
-COLLISIONS = ['interference', 'captured', 'busy']
-MILESTONES = [   # as sim_utils/migration/analyze.py
-    ('parent', r'selected parent:'),
-    ('auth_ok', r'authentication success'),
-    ('operational', r'operation start'),
-    ('ready', r'ARM_NWK_BOOTSTRAP_READY'),
-]
-ANSI = re.compile(r'\x1b\[[0-9;]*m')
 BRTREE = re.compile(r'brtree t=(\S+) nodes=(\d+)')
 LOST = re.compile(r'was lost(?: due to|:) ([a-z_ ]+?)(?: \(| by |$|,)')   # legacy, central
 UDP = re.compile(r'test-udp (tx to|rx from) (\S+): ([QR]) (\d+)')
@@ -125,7 +116,7 @@ def read_medium(path, t_from, t_to, t0_us):
 
 
 def heard(c):
-    return sum(v for k, v in c.items() if k != 'not_listening')
+    return medium_shares(c)['heard']
 
 
 def share(num, den):
@@ -173,16 +164,6 @@ def t0_of(run):
         return 0.0
 
 
-def log_lines(path, t0):
-    with open(path, errors='replace') as f:
-        for line in f:
-            ts, _, msg = line.partition(' ')
-            try:
-                yield float(ts) - t0, ANSI.sub('', msg.rstrip('\n'))
-            except ValueError:
-                pass
-
-
 def read_nodes(run, traffic_from):
     """Join milestones, loss lines and test traffic of a run directory."""
     if not os.path.isdir(run):
@@ -201,8 +182,8 @@ def read_nodes(run, traffic_from):
     for i in ids:
         info = {k: None for k, _ in MILESTONES}
         for t, m in log_lines(os.path.join(run, f'node{i}.log'), t0):
-            for k, rx in MILESTONES:
-                if info[k] is None and re.search(rx, m):
+            for k, text in MILESTONES:
+                if info[k] is None and text in m:
                     info[k] = t
             if 'was lost' in m:
                 c = LOST.search(m)

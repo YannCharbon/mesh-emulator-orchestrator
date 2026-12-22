@@ -16,13 +16,9 @@ Times are seconds since the run's start (virtual time). Standard library only.
 """
 import json, os, re
 
-ANSI = re.compile(r'\x1b\[[0-9;]*m')
-MILESTONES = [   # as sim_utils/migration/analyze.py
-    ('parent', 'selected parent:'),
-    ('auth_ok', 'authentication success'),
-    ('operational', 'operation start'),
-    ('ready', 'ARM_NWK_BOOTSTRAP_READY'),
-]
+from nslog import EPOCH_S, JOIN_MILESTONES as MILESTONES
+from simlib import Tail, children, depths, stats, subtree  # noqa: F401 (some for the modules that take them from here)
+
 FLOW_NAMES = {1: 'up', 2: 'down', 3: 'mcast', 4: 'p2p'}
 FLOW_IDS = {v: k for k, v in FLOW_NAMES.items()}
 LOG_RE = re.compile(r'^(?:br(?:\.r(\d+))?|node(\d+)(?:\.r(\d+))?|if(\d+)(?:\.r(\d+))?)\.log$')
@@ -31,30 +27,6 @@ LOG_RE = re.compile(r'^(?:br(?:\.r(\d+))?|node(\d+)(?:\.r(\d+))?|if(\d+)(?:\.r(\
 def mac_id(mac):
     b = mac.split(':')
     return int(b[6], 16) << 8 | int(b[7], 16)
-
-
-class Tail:
-    """A file read from where the last call stopped, complete lines only."""
-    def __init__(self, path):
-        self.path, self.pos, self.rest = path, 0, b''
-
-    def lines(self):
-        try:
-            with open(self.path, 'rb') as f:
-                f.seek(self.pos)
-                data = f.read()
-        except OSError:
-            return []
-        if not data:
-            return []
-        self.pos += len(data)
-        data = self.rest + data
-        cut = data.rfind(b'\n')
-        if cut < 0:
-            self.rest = data
-            return []
-        self.rest = data[cut + 1:]
-        return data[:cut].decode('utf-8', 'replace').split('\n')
 
 
 class Node:
@@ -73,7 +45,7 @@ class Run:
         try:
             self.t0 = float(open(os.path.join(d, 't0')).read())
         except OSError:
-            self.t0 = 1700000000.0
+            self.t0 = EPOCH_S
         self.tails = {}
         self.nodes = {}
         self.tree = []              # (t, {node: parent}) from brtree, complete snapshots
@@ -263,60 +235,6 @@ class Run:
             if until is None or t <= until + 1e-9:
                 return t, tree
         return None, {}
-
-
-def depths(parents):
-    """Hop count to the border router of each node, from a {node: parent} map
-    (None: no route, a loop or a parent with no route)."""
-    out = {0: 0}
-    def depth(n, seen):
-        if n in out:
-            return out[n]
-        p = parents.get(n)
-        if p is None or n in seen:
-            out[n] = None
-            return None
-        seen.add(n)
-        d = depth(p, seen)
-        out[n] = None if d is None else d + 1
-        return out[n]
-    for n in parents:
-        depth(n, set())
-    return out
-
-
-def children(parents):
-    ch = {}
-    for n, p in parents.items():
-        if p is not None:
-            ch.setdefault(p, []).append(n)
-    return ch
-
-
-def subtree(parents, root):
-    """The nodes below root (not root itself)."""
-    ch, out, todo = children(parents), [], [root]
-    while todo:
-        n = todo.pop()
-        for c in ch.get(n, []):
-            if c not in out and c != root:
-                out.append(c)
-                todo.append(c)
-    return sorted(out)
-
-
-def stats(vals):
-    """n, min, mean, p50, p95, max of a list (ms values stay in their unit)."""
-    if not vals:
-        return {'n': 0}
-    v = sorted(vals)
-    n = len(v)
-    def q(p):
-        k = (n - 1) * p
-        lo = int(k)
-        hi = min(lo + 1, n - 1)
-        return v[lo] + (v[hi] - v[lo]) * (k - lo)
-    return {'n': n, 'min': v[0], 'mean': sum(v) / n, 'p50': q(0.5), 'p95': q(0.95), 'max': v[-1]}
 
 
 def packet_metrics(run, t_from, t_to, t_eval, flows=None, hop_of=None):

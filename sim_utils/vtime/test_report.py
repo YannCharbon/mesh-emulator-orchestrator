@@ -11,7 +11,7 @@ os.environ.pop('WSSIM_STACKS', None)        # the core alone: its schema is docs
 HERE = os.path.dirname(os.path.abspath(__file__))
 SIM = os.path.normpath(os.path.join(HERE, '..'))
 sys.path.insert(0, SIM)
-import report, runlog, scenario, scenario_schema, topology  # noqa: E402
+import measure, nslog, report, runlog, scenario, scenario_schema, simlib, topology  # noqa: E402
 
 T0 = 1700000000
 FAILS = []
@@ -390,6 +390,39 @@ def test_defaults():
           and c({}, {'min_samples': 7})['min_samples'] == 7 and 'flow' not in c({}), 'defaults: the rules of a condition\'s fields')
 
 
+def test_measure(scratch):
+    """The figures with one definition (measure.py, simlib.py, nslog.py) and the rules in which their callers differ."""
+    sh = measure.medium_shares({'ok': 6, 'busy': 1, 'captured': 1, 'noise': 2, 'not_listening': 50})
+    check(sh == {'heard': 10, 'collisions': 2, 'loss_share': 0.4, 'collision_share': 0.2}
+          and measure.medium_shares({'not_listening': 3})['loss_share'] is None, 'measure: shares of the outcomes')
+    first = {'t_us': 1_000_000, 'nodes': [[0, 100, 60], [1, 10, 5]]}
+    last = {'t_us': 3_000_000, 'nodes': [[0, 300, 160], [1, 30, 15], [2, 8, 4]]}
+    check(measure.window_charge(first, last) == (2.0, {0: [200, 100], 1: [20, 10]})
+          and measure.window_charge(first, last, from_zero=True)[1][2] == [8, 4]
+          and measure.window_charge(None, last, from_zero=True) == (3.0, {0: [300, 160], 1: [30, 15], 2: [8, 4]})
+          and measure.window_charge(last, last) == (0.0, {}) and measure.mean_ma(200, 2.0) == 0.1,
+          'measure: a node new in the window is left out, or counted from the start')
+    check([measure.was_off(x, 10, 20) for x in ([], [(0, 10)], [(0, 11)], [(20, 30)], [(15, None)], [(5, 8), (19, 21)])]
+          == [False, False, True, False, True, True], 'measure: switched off during a window')
+    net = {n: {'mac_q_mean': m, 'al_q_mean': a} for n, m, a in ((1, 0.5, 1), (2, 2, 0), (3, 1, 1))}
+    check(measure.queue_peak(net) == (2, 2) and measure.queue_peak({}) == (None, None), 'measure: the longest queue')
+    par = {1: 0, 2: 1, 3: 4, 4: 3}
+    check(measure.joined_fraction(par, simlib.depths(par)) == 0.5 and measure.joined_fraction({}, {}) is None, 'measure: joined')
+    p = os.path.join(scratch, 'positions')
+    open(p, 'w').write('# id x y z floor\n0 1 2 0 0\n1 1 2 6.9 # no storey\n2 1 2 x\n3 0 0 0\n')
+    check(topology.positions(p) == {0: [1, 2, 0, 0], 1: [1, 2, 6.9]} and topology.positions(p, 3.5, partial=False) == {}
+          and topology.positions(p + '.none') == {}, 'positions: a faulty file, the part before it or nothing')
+    open(p, 'w').write('0 1 2 0 0\n1 1 2 6.9\n')
+    check(topology.positions(p, 3.5) == {0: [1, 2, 0, 0], 1: [1, 2, 6.9, 2]}, 'positions: the storey from the height')
+    os.remove(p)
+    check([k for k, _ in nslog.JOIN_MILESTONES] == ['parent', 'auth_ok', 'operational', 'ready']
+          and runlog.MILESTONES is nslog.JOIN_MILESTONES, 'milestones: one list')
+    check(all(getattr(runlog, k) is getattr(simlib, k) for k in ('Tail', 'depths', 'children', 'subtree', 'stats'))
+          and scenario.compress_ids is simlib.compress_ids, 'simlib: the same objects under their former names')
+    dag = topology.levels(os.path.join(SIM, 'vtime', 'dag_simple.txt'))
+    check(len(dag) == 44 and {n for x in dag for n in x} == set(range(15)), 'dag_simple: 22 links, 15 nodes')
+
+
 def test_per_node(scratch):
     """Per-node values: a minimum of packets per router (2), the down flow counted for its router (3)."""
     r = runlog.Run.__new__(runlog.Run)
@@ -461,6 +494,7 @@ def main():
     test_validator()
     test_probe_validator()
     test_defaults()
+    test_measure(scratch)
     test_per_node(scratch)
     test_series(scratch)
     shutil.rmtree(scratch, ignore_errors=True)

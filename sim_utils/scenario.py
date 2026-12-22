@@ -46,6 +46,8 @@ import stacks  # noqa: E402
 import topology  # noqa: E402
 
 from scenario_base import Abort, Skip, Stop  # noqa: E402,F401
+from measure import OUTCOMES, mean_ma, medium_shares, was_off, window_charge  # noqa: E402
+from simlib import compress_ids  # noqa: E402
 from scenario_schema import (FORMAT, METRICS, SAMPLED, BLOCKS, schema, check, dry, expand,  # noqa: E402
                              PER_NODE, RANK_METRICS, RANKED_PICKS, RANK_ALIASES, OMITTED, fmt_value, stack_of,
                              catalog, not_installed, settings_of, report_of, part_of, condition_of, selector_of,
@@ -69,18 +71,6 @@ RANK_KEY = {'queue.mean': 'queue_mean', 'queue.max': 'queue_max', 'rtt.mean_ms':
             'rtt.max_ms': 'rtt_max_ms', 'mac.retries_per_frame': 'retries_per_frame', 'mac.retries': 'retries',
             'medium.collisions': 'collisions', 'mac.collisions': 'collisions', 'loss': 'loss'}
 DISRUPTING = ('kill', 'restart', 'leave', 'cut_links', 'degrade_links')
-
-
-def compress_ids(ids):
-    ids = sorted(set(ids))
-    out, i = [], 0
-    while i < len(ids):
-        j = i
-        while j + 1 < len(ids) and ids[j + 1] == ids[j] + 1:
-            j += 1
-        out.append(str(ids[i]) if i == j else f'{ids[i]}-{ids[j]}')
-        i = j + 1
-    return ','.join(out)
 
 
 class Driver:
@@ -324,18 +314,7 @@ class Driver:
         """Node positions: the server's --positions file, else the run's display/positions.txt (a building given to the
         run for display only, the links coming from a topology)."""
         path = runinfo.option(self.server_options, '--positions') or os.path.join(self.dir, 'display', 'positions.txt')
-        if not os.path.exists(path):
-            return {}
-        pos = {}
-        try:
-            for line in open(path):
-                line = line.split('#')[0].split()
-                if len(line) >= 4:
-                    floor = int(line[4]) if len(line) >= 5 else round(float(line[3]) / 3.5)
-                    pos[int(line[0])] = (float(line[1]), float(line[2]), float(line[3]), floor)
-        except (OSError, ValueError):
-            return {}
-        return pos
+        return topology.positions(path, storey_m=3.5, partial=False)
 
     def topology(self):
         """Parents (from fresh lines), depths, children of the running nodes."""
@@ -515,18 +494,17 @@ class Driver:
                 pn.setdefault(n, {}).update({'heard': h - h0, 'collisions': c - c0,
                                              'collision_share': (c - c0) / (h - h0) if h > h0 else None})
         if 'power' in sets and snap_a and snap_b:
-            span = (snap_b['t_us'] - snap_a['t_us']) / 1e6
-            a = {x[0]: x for x in snap_a['nodes']}
-            for x in snap_b['nodes']:
+            span, per = window_charge(snap_a, snap_b)
+            for n, q in per.items():
                 # a node switched off meanwhile is not counted (the ledger
                 # charges it as asleep, radio off)
-                if x[0] in a and span > 0 and not self.was_off(x[0], t_from, t_to):
-                    pn.setdefault(x[0], {})['power_ma'] = (x[1] - a[x[0]][1]) / 1e3 / span
+                if not self.was_off(n, t_from, t_to):
+                    pn.setdefault(n, {})['power_ma'] = mean_ma(q[0], span)
         return pn
 
     def was_off(self, n, t_from, t_to):
         """The scenario had node n switched off during part of [t_from, t_to]."""
-        return any(a < t_to - 1e-9 and (b is None or b > t_from + 1e-9) for a, b in self.off.get(n, []))
+        return was_off(self.off.get(n, []), t_from, t_to)
 
     @staticmethod
     def worst_of(pn):
@@ -849,27 +827,15 @@ class Driver:
         if 'medium' in sets and ctr_a and ctr_b:
             span = max(ctr_b.get('t_us', 0) - ctr_a.get('t_us', 0), 1) / 1e6
             d = {k: ctr_b.get(k, 0) - ctr_a.get(k, 0) for k in ctr_b if k != '_rx'}
-            heard = sum(v for k, v in d.items() if k in ('ok', 'noise', 'interference', 'captured', 'below_lock',
-                                                         'busy', 'tx_abort', 'left'))
+            sh = medium_shares(d)
             m['medium'] = {'span_s': span, 'frames': d.get('frames_in'), 'frames_per_s': d.get('frames_in', 0) / span,
                            'airtime_s_per_s': d.get('airtime_us', 0) / 1e6 / span,
-                           'loss_share': (heard - d.get('ok', 0)) / heard if heard else None,
-                           'collisions': sum(d.get(k, 0) for k in ('interference', 'captured', 'busy')),
-                           'collision_share': (sum(d.get(k, 0) for k in ('interference', 'captured', 'busy')) / heard
-                                               if heard else None),
-                           'outcomes': {k: d[k] for k in ('ok', 'noise', 'interference', 'captured', 'below_lock',
-                                                          'busy', 'not_listening', 'tx_abort', 'left') if k in d}}
+                           'loss_share': sh['loss_share'], 'collisions': sh['collisions'],
+                           'collision_share': sh['collision_share'], 'outcomes': {k: d[k] for k in OUTCOMES if k in d}}
         if 'power' in sets and snap_a and snap_b:
-            span = (snap_b['t_us'] - snap_a['t_us']) / 1e6
-            a = {n[0]: n for n in snap_a['nodes']}
-            per = {}
-            for n in snap_b['nodes']:
-                o = a.get(n[0])
-                if o is None or span <= 0:
-                    continue
-                q = [x - y for x, y in zip(n[1:], o[1:])]
-                per[str(n[0])] = {'avg_ma': q[0] / 1e3 / span, 'charge_uc': q[0], 'mcu_uc': q[1], 'listen_uc': q[2],
-                                  'receive_uc': q[3], 'tx_uc': q[4], 'other_uc': q[5]}
+            span, charge = window_charge(snap_a, snap_b)
+            per = {str(n): {'avg_ma': mean_ma(q[0], span), 'charge_uc': q[0], 'mcu_uc': q[1], 'listen_uc': q[2],
+                            'receive_uc': q[3], 'tx_uc': q[4], 'other_uc': q[5]} for n, q in charge.items()}
             vals = [v['avg_ma'] for k, v in per.items() if k != '0' and not self.was_off(int(k), t_from, t_to)]
             m['power'] = {'span_s': span, 'avg_ma': sum(vals) / len(vals) if vals else None,
                           'max_ma': max(vals) if vals else None, 'per_node': per}

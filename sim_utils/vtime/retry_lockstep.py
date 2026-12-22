@@ -14,6 +14,9 @@ chain (a retry colliding again). Uplinks from --from (200 s) to 30 s before
 the last request."""
 import os, re, sys, statistics
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from nslog import EPOCH_S  # noqa: E402
+
 LOSS = {'interference', 'busy', 'captured'}
 UDP = re.compile(r'test-udp (tx to|rx from) (\S+): ([QR]) (\d+)')
 
@@ -22,7 +25,7 @@ def t0_of(run):
     try:
         return float(open(os.path.join(run, 't0')).read().split()[0])
     except Exception:
-        return 1700000000.0
+        return EPOCH_S
 
 
 def analyse(run, t_from, gap_ms):

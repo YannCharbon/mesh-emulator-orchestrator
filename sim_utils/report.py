@@ -34,11 +34,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import runinfo  # noqa: E402
 import runlog  # noqa: E402
 import topology  # noqa: E402
+from measure import (OUTCOMES, joined_fraction, mean_ma, medium_shares, queue_peak, was_off,  # noqa: E402
+                     window_charge)
 from scenario_schema import SERIES_COLUMNS, plot_of, report_of  # noqa: E402
 
 FORMAT = 'wssim-report 1'
-OUTCOMES = ['ok', 'noise', 'interference', 'captured', 'below_lock', 'busy', 'not_listening', 'tx_abort', 'left']
-
 
 def r4(v, n=4):
     return None if v is None else round(v, n)
@@ -78,17 +78,7 @@ def topology_links(d):
 
 def positions(sim_opts):
     m = re.search(r'--positions[= ](\S+)', sim_opts or '')
-    pos = {}
-    if not m:
-        return pos
-    try:
-        for line in open(m.group(1)):
-            w = line.split('#')[0].split()
-            if len(w) >= 4:
-                pos[int(w[0])] = [float(w[1]), float(w[2]), float(w[3])] + ([int(w[4])] if len(w) >= 5 else [])
-    except (OSError, ValueError):
-        pass
-    return pos
+    return topology.positions(m.group(1)) if m else {}
 
 
 def legacy_medium(sim_opts):
@@ -124,10 +114,8 @@ def simserver(d):
                 out['end_reason'] = line.strip()[len('virtual time: end ('):-1]
     except OSError:
         pass
-    heard = sum(v for k, v in out['outcomes'].items() if k != 'not_listening')
-    out['loss_share'] = r4((heard - out['outcomes'].get('ok', 0)) / heard) if heard else None
-    coll = sum(out['outcomes'].get(k, 0) for k in ('interference', 'captured', 'busy'))
-    out['collision_share'] = r4(coll / heard) if heard else None
+    sh = medium_shares(out['outcomes'])
+    out['loss_share'], out['collision_share'] = r4(sh['loss_share']), r4(sh['collision_share'])
     return out
 
 
@@ -208,9 +196,6 @@ def _at(samples, t):
     return best
 
 
-COLL = ('interference', 'captured', 'busy')
-
-
 class Series:
     """The rows of report.json "series" (docs/TRAFFIC_AND_REPORT.md §5.6):
     the main flow's packets, the NET1 samples, the medium's counters and the
@@ -250,26 +235,19 @@ class Series:
         if nd:
             r['mac.retries'] = sum(x['retries'] for x in nd.values())
             r['mac.retries_per_frame'] = r4(runlog.retries_per_frame(nd.values()))
-            r['queue.mean_max'] = r4(max(x['mac_q_mean'] + x['al_q_mean'] for x in nd.values()))
+            r['queue.mean_max'] = r4(queue_peak(nd)[1])
             par = {n: x['parent'] for n, x in nd.items() if n in self.routers}
-            dep = runlog.depths(par)
-            if par:
-                r['mesh.joined_fraction'] = r4(sum(1 for n in par if dep.get(n) is not None) / len(par))
+            r['mesh.joined_fraction'] = r4(joined_fraction(par, runlog.depths(par)))
         ca, cb = _at(self.ctr, a), _at(self.ctr, b)
         if cb and cb is not ca and cb['t_s'] > a:
             c0 = (ca or {}).get('counters', {})
             c1 = cb['counters']
-            heard = sum(c1.get(k, 0) - c0.get(k, 0) for k in OUTCOMES if k != 'not_listening')
-            coll = sum(c1.get(k, 0) - c0.get(k, 0) for k in COLL)
-            r['medium.collisions'] = coll
-            r['medium.collision_share'] = r4(coll / heard) if heard else None
+            sh = medium_shares({k: c1.get(k, 0) - c0.get(k, 0) for k in OUTCOMES})
+            r['medium.collisions'], r['medium.collision_share'] = sh['collisions'], r4(sh['collision_share'])
         sa, sb = _at(self.snaps, a), _at(self.snaps, b)
         if sb and sb is not sa and sb['t_us'] / 1e6 > a:
-            span = (sb['t_us'] - (sa['t_us'] if sa else 0)) / 1e6
-            old = {x[0]: x[1] for x in (sa['nodes'] if sa else [])}
-            per = {x[0]: (x[1] - old.get(x[0], 0)) / 1e3 / span for x in sb['nodes']
-                   if not any(p < b - 1e-9 and (q is None or q > a + 1e-9) for p, q in self.off.get(x[0], []))} \
-                if span > 0 else {}
+            span, charge = window_charge(sa, sb, from_zero=True)
+            per = {n: mean_ma(q[0], span) for n, q in charge.items() if not was_off(self.off.get(n, []), a, b)}
             rt = [(v, n) for n, v in per.items() if n != 0]
             if rt:
                 r['power.min_ma'] = r4(min(rt)[0])
@@ -562,8 +540,8 @@ def step_queues(run, a, b):
     nd = runlog.net_delta(run, a, b)
     if not nd:
         return None
-    top = max(nd.items(), key=lambda kv: kv[1]['mac_q_mean'] + kv[1]['al_q_mean'])
-    return {'mean_max': r4(top[1]['mac_q_mean'] + top[1]['al_q_mean']), 'mean_max_node': top[0],
+    node, longest = queue_peak(nd)
+    return {'mean_max': r4(longest), 'mean_max_node': node,
             'drops': sum(x['red_drop'] for x in nd.values()), 'give_up': sum(x['give_up'] for x in nd.values()),
             'retries_per_frame': r4(runlog.retries_per_frame(nd.values()))}
 

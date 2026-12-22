@@ -17,19 +17,12 @@ unless --until=S gives another limit (seconds since the run's start).
 """
 import os, re, sys, statistics, collections
 
-ANSI = re.compile(r'\x1b\[[0-9;]*m')
-MILESTONES = [
-    ('parent', r'selected parent:'),
-    ('auth_start', r'authentication start'),
-    ('auth_ok', r'authentication success'),
-    ('config', r'learn network configuration'),
-    ('operational', r'operation start'),
-    ('routing', r'Routing ready'),
-    ('ready', r'ARM_NWK_BOOTSTRAP_READY'),
-]
+SIM = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+sys.path.insert(0, SIM)
+import topology  # noqa: E402
+from nslog import ANSI, MILESTONES  # noqa: E402
 
-DAG_SIMPLE = '0,1 0,2 0,3 2,4 2,5 4,6 0,7 1,7 4,7 0,8 3,8 5,8 7,8 3,9 4,9 7,9 8,9 7,10 8,11 9,12 9,13 10,14'
-LINKS = {frozenset(map(int, e.split(','))) for e in DAG_SIMPLE.split()}
+LINKS = {frozenset(pair) for pair in topology.levels(os.path.join(SIM, 'vtime', 'dag_simple.txt'))}
 
 def mask(s):
     s = re.sub(r'[0-9a-f]{2}(:[0-9a-f]{2}){7}', 'MAC', s)
@@ -116,8 +109,8 @@ def run_summary(d):
                 break
             if not msg.startswith('[DBG'):
                 hist[mask(msg)] += 1
-            for k, rx in MILESTONES:
-                if info[k] is None and re.search(rx, msg):
+            for k, text in MILESTONES:
+                if info[k] is None and text in msg:
                     info[k] = round(t, 1)
             m = re.search(r'selected parent:(\S+)', msg)
             if m:

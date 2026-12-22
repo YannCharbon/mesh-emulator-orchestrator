@@ -73,7 +73,7 @@ if [ "$SCALE" = star ]; then
     for (( i = FIRST; i < FIRST + LFNS; i++ )); do echo "1,$i:-50" >> "$OUT.topo"; done
 else
     FIRST=15; ROUTERS="$(seq -s ' ' 1 14)"
-    grep '^DAG_SIMPLE=' "$HERE/run.sh" | cut -d'"' -f2 | tr ' ' '\n' > "$OUT.topo"
+    cat "$HERE/dag_simple.txt" > "$OUT.topo"
     for (( k = 0; k < LFNS; k++ )); do
         i=$((FIRST + k)); a=$((k % 14 + 1)); b=$(((k * 5 + 3) % 14 + 1)); [ $b = $a ] && b=$((a % 14 + 1))
         printf '%d,%d:-50\n%d,%d:-65\n' $a $i $b $i >> "$OUT.topo"

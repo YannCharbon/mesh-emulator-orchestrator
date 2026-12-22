@@ -177,6 +177,8 @@ Every script of `sim_utils/` belongs to one of three classes. A supported pipeli
 | --- | --- | --- |
 | `scenario.py`, `scenario_schema.py`, `stacks/__init__.py`, `stacks/wisun.py` | supported pipeline | The scenario driver, its schema and its stacks (`docs/SCENARIOS.md`); the controller runs it |
 | `runlog.py`, `report.py`, `mop_log.py`, `topology.py` | supported pipeline | Readers of a run and of topology files, and the run report (`docs/TRAFFIC_AND_REPORT.md`), used by the driver and by stack plugins |
+| `measure.py`, `nslog.py`, `simlib.py` | supported pipeline | One definition each of what several readers compute (shares of the medium's outcomes, current and queues of a window), of the traces taken as join milestones with the epoch of the logs, and of the helpers independent of the stack |
+| `vtime/dag_simple.txt` | supported pipeline | The topology `dag_simple` of the virtual-time runs: `run.sh` without `TOPO`, `migration/analyze.py`, the LFN tests |
 | `runinfo.py` | supported pipeline | The run's record, `run.json`: its writer and its reader ("The run's record" above) |
 | `power_summary.py` | supported pipeline | Summary of the power reports (`docs/POWER_MODEL.md` §7) |
 | `migration/analyze.py` | supported pipeline | Join milestones of runs; the controller shows its command line |

@@ -12,6 +12,7 @@ Everything here is off by default: with no `LOAD`, `STATS`, `SCENARIO` or `load_
 | Network statistics | `app_wsbrd/net_stats.c`, `net_stats.h` | `NET1` lines: the stack's counters, queue depths over time, each unicast frame as the MAC confirms it to the stack, RPL state |
 | Link-time wrappers | `CMakeLists.txt` (in-process programs) | `--wrap` of `sw_mac_stats_update`, `protocol_stats_update` (queue depths over time), `rpl_control_transmit_dio`, `_dis`, `_dao` (RPL control messages sent), `random_early_detection_create` (`queue_limit`): they count, or change the thresholds when `queue_limit` is set, then call the stack's function; without the keys they only forward |
 | Log reader | `sim_utils/runlog.py` | Streams a run's logs once (incrementally for scenarios) |
+| Shared figures | `sim_utils/measure.py` | The figures of a window that the driver and the report both give |
 | Report | `sim_utils/report.py` | `report.json` (§5), a text summary, the aggregate of several runs |
 | Run script | `sim_utils/vtime/run.sh` | `LOAD`, `LOAD_*`, `STATS`, `STATS_PERIOD`, `SCENARIO`, `QUEUE_LIMIT`, `COMPACT`, `REPORT` (§2) |
 | Tests | `sim_utils/vtime/test_report.py`, `test_scenario.sh` | Report, log reader and validator on synthetic runs (about 1 s; `test_report.py <scratch dir>`, or `$TMPDIR`); a live scenario with every action, and the failure cases (about 20 s) |

@@ -10,6 +10,7 @@ the routers. Standard library only.
 """
 import runlog
 import stacks
+from measure import joined_fraction, queue_peak
 from scenario_schema import load_of
 
 
@@ -216,9 +217,9 @@ def core_metrics(self, m, t_from, t_to, t_eval, sets):
         routers = [n for n in nd if n != 0]
         if 'queues' in sets:
             cca = sum(d['mac_cca_att'] for d in nd.values())
-            qm = max(nd.items(), key=lambda kv: kv[1]['mac_q_mean'] + kv[1]['al_q_mean'], default=(None, None))
+            peak_node, peak = queue_peak(nd)
             m['queues'] = {
-                'mean_max': (qm[1]['mac_q_mean'] + qm[1]['al_q_mean']) if qm[1] else None, 'mean_max_node': qm[0],
+                'mean_max': peak, 'mean_max_node': peak_node,
                 'now_max': max((d['mac_q_now'] + d['al_q_now'] for d in nd.values()), default=None),
                 'drops': sum(d['red_drop'] for d in nd.values()),
                 'retries_per_frame': runlog.retries_per_frame(nd.values()),
@@ -235,7 +236,7 @@ def core_metrics(self, m, t_from, t_to, t_eval, sets):
             ch = runlog.children(par)
             m['mesh'] = {
                 'routers': len(par),
-                'joined_fraction': sum(1 for h in hops if h is not None) / len(par) if par else None,
+                'joined_fraction': joined_fraction(par, dep),
                 'orphans': sum(1 for h in hops if h is None),
                 'max_hops': max((h for h in hops if h is not None), default=None),
                 'hops_histogram': {str(h): hops.count(h) for h in sorted({h for h in hops if h is not None})},
