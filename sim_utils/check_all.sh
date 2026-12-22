@@ -4,8 +4,8 @@
 # The emulator's regression checks in one command: the FAN 1.0
 # non-regression, the golden set of the server and of the central medium, the
 # stored answers of wssimserver and of the report, the determinism check, the
-# LFN suite, the scenario driver's tests and the radio interface's tests, each
-# run by its own script exactly as when it is run alone (sim_utils/vtime/README.md, "Classification of the scripts"). This
+# LFN suite, the scenario driver's tests, the run records' tests and the radio
+# interface's tests, each run by its own script exactly as when it is run alone (sim_utils/vtime/README.md, "Classification of the scripts"). This
 # script runs them and summarises; it changes none of them.
 #
 # The checks run in four lanes at once, one check after the other in each: the
@@ -79,6 +79,7 @@ lane_short() {
 	check golden_interface python3 "$V/test_golden.py" interface "$BIN/wssimserver"
 	check test_report python3 "$V/test_report.py" "$OUT/test_report"
 	check test_stacks python3 "$V/test_stacks.py" "$OUT/test_stacks" "$BIN"
+	check test_records python3 "$V/test_records.py" "$BIN" "$WORK" "$OUT/test_records"
 	check test_retry_lockstep "$V/test_retry_lockstep.sh" "$BIN" "$WORK" "$OUT/test_retry_lockstep"
 	check test_power python3 "$V/test_power.py" "$BIN/wssimserver" "$OUT/test_power"
 	check test_ref_client python3 "$HERE/../radio_if/test_ref_client.py" "$BIN/wssimserver" --logdir "$OUT/test_ref_client"
@@ -104,7 +105,7 @@ done
 set +m
 
 for c in nonreg_dag_simple server_compare golden_interface golden_report determinism lfn_suite test_report test_stacks \
-	test_scenario test_retry_lockstep test_ref_client test_mixed test_conductor test_power; do
+	test_scenario test_records test_retry_lockstep test_ref_client test_mixed test_conductor test_power; do
 	while [ ! -e "$RES/$c" ]; do
 		# No lane left, and no line: never taken for a pass
 		[ -n "$(jobs -rp)" ] || [ -e "$RES/$c" ] || echo "FAIL $c (no result: its lane ended before it)" > "$RES/$c"

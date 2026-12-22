@@ -112,6 +112,8 @@ Node events (conductor options, `wssimserver --help`): `KILL="<i>:<s>"` stops no
 
 A key that is repeated in `run_info.txt`: this reader takes the first value, as the Python tools always did, and the web application's takes the last. `run.json` holds each value once, as `run.sh` used it, and a repeated server option in full in `server_options` (for one, `runinfo.option()` gives the first).
 
+`run_summary.json`, written by the server beside it: `docs/VIRTUAL_TIME.md` §4.2. `scenario_events.jsonl` and `scenario_plan.json`: `docs/SCENARIOS.md` §7. `test_records.py <bindir> <workdir> <outdir>` (about 15 s) checks that each of these files agrees with the text beside it, and the end of runs that fail or are stopped.
+
 ## Topology files
 
 `TOPO=<file>` (`run.sh`) and `wssimserver --group-file=<file>` read the same format: one `wssimserver -g` argument per line.
@@ -183,10 +185,11 @@ Every script of `sim_utils/` belongs to one of three classes. A supported pipeli
 | `vtime/gen_topology.py` | supported pipeline | Generated topologies; the controller names it |
 | `vtime/medium_stats.py` | supported pipeline | Statistics of the central medium (`docs/MEDIUM.md`); also used by the medium gates and `medium_lfn_suite.sh` |
 | `migration/nonreg_dag_simple.sh` | regression test | FAN 1.0 non-regression against the permanent reference runs |
-| `check_all.sh` | regression test | The non-regression, `server_compare.sh`, `test_golden.py`, `determinism.sh`, the LFN suite and the tests of the driver and of the radio interface in one command: `check_all.sh <bindir> <workdir> <outdir>` (`REFERENCE`: the reference runs; `GOLDEN`: the baseline of `server_compare.sh`; a check without its reference is reported as `NOT RUN` and the exit status is 1) |
+| `check_all.sh` | regression test | The non-regression, `server_compare.sh`, `test_golden.py`, `determinism.sh`, the LFN suite and the tests of the driver, of the records and of the radio interface in one command: `check_all.sh <bindir> <workdir> <outdir>` (`REFERENCE`: the reference runs; `GOLDEN`: the baseline of `server_compare.sh`; a check without its reference is reported as `NOT RUN` and the exit status is 1) |
 | `vtime/lfn_suite.sh`, `vtime/medium_lfn_suite.sh` | regression test | The LFN suite, with the central and with the legacy medium |
 | `vtime/test_lfn_*.sh`, `vtime/test_radio_off.sh`, `vtime/test_medium_radio.sh` | regression test | The 18 LFN tests and the radio tests, run by `lfn_suite.sh` |
 | `vtime/test_conductor.py`, `vtime/test_power.py`, `vtime/test_sniff.py`, `vtime/test_propagation.py`, `vtime/test_channel.py`, `vtime/test_frame_loss.py`, `vtime/test_interf.py`, `vtime/test_floorplan.py` | regression test | Tests with fake nodes, run by `lfn_suite.sh` |
+| `vtime/test_records.py` | regression test | The structured records of a run against its texts ("The run's record" above) |
 | `vtime/determinism.sh` | regression test | Same seed, same logs (`docs/VIRTUAL_TIME.md` §7) |
 | `vtime/test_report.py`, `vtime/test_stacks.py`, `vtime/test_scenario.sh`, `vtime/test_retry_lockstep.sh`, `vtime/test_stack/wssim_stack_echo.py` | regression test | The scenario driver, its stacks, the report and the retry check; the echo stack is the public test stack (`docs/SCENARIOS.md` §13.6) |
 | `vtime/plugin_compare.sh` | regression test | Baselines of the driver's answers, saved and compared |
