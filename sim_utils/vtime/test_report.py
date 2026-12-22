@@ -378,7 +378,7 @@ def test_defaults():
         check(b['expand'](given) == b['expand'](full) and all(full[k] == v for k, v in said.items()) and 'name' in full,
               f'defaults: {use}, {len(full) - len(given)} filled in')
     # and follows a default changed in the schema
-    x = scenario_schema.BLOCKS['capacity']['params']['mul']
+    x = scenario_schema.installed().blocks['capacity']['params']['mul']
     old, x['default'] = x['default'], 1.75
     try:
         check(scenario_schema.expand({'phases': [{'use': 'capacity'}]})[0]['repeat']['mul'] == 1.75, 'defaults: the schema\'s is the one used')

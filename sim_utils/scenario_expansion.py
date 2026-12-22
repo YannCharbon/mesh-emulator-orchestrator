@@ -4,7 +4,9 @@ import copy
 
 import stacks
 
-from scenario_blocks import BLOCKS, _outage_name, params_of
+from scenario_blocks import _outage_name
+from scenario_model import installed
+from scenario_entries import params_of
 
 
 def stack_of(doc):
@@ -20,7 +22,7 @@ def expand_block(use, p, stack=stacks.DEFAULT):
     st = stacks.get(stack)
     p = params_of(use, p)
     out = st.expand(use, p) if st is not None else None
-    return BLOCKS[use]['expand'](p) if out is None else out
+    return installed().blocks[use]['expand'](p) if out is None else out
 
 
 def expand(doc):
@@ -30,7 +32,7 @@ def expand(doc):
     out = []
     stack = stack_of(doc)
     for i, p in enumerate(doc.get('phases', []) if isinstance(doc, dict) else []):
-        if isinstance(p, dict) and p.get('use') in BLOCKS:
+        if isinstance(p, dict) and p.get('use') in installed().blocks:
             try:
                 qs = expand_block(p['use'], p, stack)
             except (KeyError, TypeError, ValueError):

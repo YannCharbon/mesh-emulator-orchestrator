@@ -38,7 +38,7 @@ Pieces:
 | Interferers added and removed during the run; `from=`, `until=` | `app_wssimserver/sim_interf.c` ([MEDIUM.md](MEDIUM.md) §13.1) |
 | Power snapshots | `app_wssimserver/sim_power.c` (`pwr_snapshot()`) |
 | Commands in the nodes (`load`, `stats`, `tree`, `iface`) | `app_wsbrd/app_load.c`, `net_stats.c`, `wsbr.c`, `wsrouter.c`; `"xL"` in `app_wshwsim/sl_rf_driver.c` |
-| Vocabulary, schema, blocks, validator, dry check | `sim_utils/scenario_schema.py`, which gives the names of its parts: `scenario_vocab.py`, `scenario_fields.py`, `scenario_defaults.py`, `scenario_blocks.py`, `scenario_model.py` (the stacks' items), `scenario_catalog.py` (schema and catalog), `scenario_expansion.py`, `scenario_interferer.py`, `scenario_checks.py`, `scenario_words.py`, `scenario_plan.py` |
+| Vocabulary, schema, blocks, validator, dry check | `sim_utils/scenario_schema.py`, which gives the names of its parts: `scenario_vocab.py`, `scenario_fields.py`, `scenario_defaults.py`, `scenario_blocks.py`, `scenario_model.py` (the stacks' items), `scenario_entries.py`, `scenario_catalog.py` (schema and catalog), `scenario_expansion.py`, `scenario_interferer.py`, `scenario_checks.py`, `scenario_words.py`, `scenario_plan.py` |
 | Driver, command line | `sim_utils/scenario.py`; the classes it shares with the modules it loads: `sim_utils/scenario_base.py` |
 | Examples | `sim_utils/scenarios/*.json` |
 | Stacks: plugin interface and registry, Wi-SUN, radio-interface clients' log reader (§13) | `sim_utils/stacks/`, `sim_utils/stacks/wisun.py`, `sim_utils/mop_log.py` |
@@ -439,7 +439,7 @@ Field schemas are those of `--schema` (`type`, `title`, `description`, `x-unit`,
 | --- | --- |
 | `id`, `info` | the stack's ID, and its `title`, `description`, `node` and `root` words |
 | `vocab` | per kind (`blocks`, `block_params`, `actions`, `conditions`, `condition_fields`, `node_events`, `selects`, `picks`, `rank_by`, `metrics`, `sets`, `settings`, `phase_fields`, `top_level`) the names the stack supports |
-| `fragment` | its own items, added to the schema tables (`scenario_schema.extend`): `metrics`, `metric_titles`, `sets`, `conditions` (with the text added to the description of `is` and their words in the dry run), `condition_props` (a field inserted after a given one), `condition_fields` (a field added to a core condition's catalog entry), `actions` (with their row of the catalog, their if/then rule and their words), `action_props`, `blocks` (with an optional phase title), `block_params` (a parameter added to a core block) |
+| `fragment` | its own items, added to a copy of the core's tables (`scenario_schema.model`): `metrics`, `metric_titles`, `sets`, `conditions` (with the text added to the description of `is` and their words in the dry run), `condition_props` (a field inserted after a given one), `condition_fields` (a field added to a core condition's catalog entry), `actions` (with their row of the catalog, their if/then rule and their words), `action_props`, `blocks` (with an optional phase title), `block_params` (a parameter added to a core block) |
 | `defaults` | settings whose default differs for the stack |
 | `why(name, kind)` | why the stack lacks an item (None: the generic reason) |
 | `text(key, default)`, `title(key, default)` | its words in the catalog |

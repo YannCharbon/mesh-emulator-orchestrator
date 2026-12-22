@@ -2,18 +2,64 @@
 """The stacks' items in the tables.
 
 A scenario names its stack ("stack", default "wisun"): the steps, actions, conditions, selectors and metrics it may use
-depend on it. The stacks are sim_utils/stacks: Wi-SUN built in, the others plugins, whose items extend() adds to the
-tables of the core. The validator refuses what the stack lacks, with the reason; catalog() gives the vocabulary per
-stack to the tools that write scenarios.
+depend on it. The stacks are sim_utils/stacks: Wi-SUN built in, the others plugins, whose items model() adds to a
+copy of the core's tables. The validator refuses what the stack lacks, with the reason; catalog() gives the vocabulary
+per stack to the tools that write scenarios.
 """
+import types
+
+import stacks
+
 from scenario_vocab import (ACTIONS, CONDITION_KINDS, MEASURE_SETS, METRICS, METRIC_TITLES, NODE_EVENTS, PICKS, RANK_ALIASES,
                             RANK_METRICS, SELECTS, _ACTION_INFO, _COND_INFO)
-from scenario_fields import ACTION, COND_PROPS, END, MEASURE, PHASE, REL, SETTINGS, START, schema_top_fields
+from scenario_fields import (ACTION, CONDITION, COND_PROPS, END, LOAD, MEASURE, PHASE, REL, REPEAT, SELECTOR, SETTINGS, START,
+                             schema_top_fields)
 from scenario_blocks import BLOCKS
 
-_COND_WORDS = {}        # a stack's condition -> f(c, start): its words in the dry run
-_ACTION_WORDS = {}      # a stack's action -> f(a): its words in a phase title
-_BLOCK_TITLES = {}      # a stack's block -> f(p): the title of its phases
+# The tables of the core that a stack's items go into; every other one is the same for each stack
+TABLES = dict(metrics=METRICS, metric_titles=METRIC_TITLES, sets=MEASURE_SETS, condition_kinds=CONDITION_KINDS,
+              condition_info=_COND_INFO, condition_props=COND_PROPS, condition=CONDITION, relative=REL, start=START,
+              end=END, load=LOAD, actions=ACTIONS, action_info=_ACTION_INFO, action=ACTION, measure=MEASURE,
+              repeat=REPEAT, phase=PHASE, settings=SETTINGS, blocks=BLOCKS,
+              condition_words={},      # a stack's condition -> f(c, start): its words in the dry run
+              action_words={},         # a stack's action -> f(a): its words in a phase title
+              block_titles={})         # a stack's block -> f(p): the title of its phases
+
+
+def _copy(x, done):
+    """A copy of the dicts, lists and tuples of x; what is neither (a function, a text) is the same. done: {id: copy},
+    kept over several calls, so that what the tables share stays shared (the schema names the shared parts, _refs)."""
+    if id(x) in done:
+        return done[id(x)]
+    if isinstance(x, dict):
+        done[id(x)] = out = {}
+        out.update((k, _copy(v, done)) for k, v in x.items())
+        return out
+    if isinstance(x, (list, tuple)):
+        done[id(x)] = out = type(x)(_copy(v, done) for v in x)
+        return out
+    return x
+
+
+def model(sts):
+    """The tables of the core and of the stacks sts, in this order: a copy, so that neither the core's nor a stack's own
+    are changed."""
+    done = {id(SELECTOR): SELECTOR}     # the same in every model
+    m = types.SimpleNamespace(**_copy(TABLES, done))
+    for st in sts:
+        _add(m, _copy(st.fragment or {}, done))
+    return m
+
+
+_INSTALLED = []         # the stacks last asked for, their model
+
+
+def installed():
+    """The model of the installed stacks (stacks.registry())."""
+    sts = list(stacks.registry().values())
+    if not _INSTALLED or _INSTALLED[0] != sts:
+        _INSTALLED[:] = [sts, model(sts)]
+    return _INSTALLED[1]
 
 
 def _insert_after(d, key, after, value):
@@ -30,10 +76,10 @@ _VOCAB_KINDS = ('blocks', 'block_params', 'actions', 'conditions', 'condition_fi
                 'picks', 'rank_by', 'metrics', 'sets', 'settings', 'phase_fields', 'top_level')
 
 
-def fragment_problem(st):
-    """Why a plugin's description or schema items cannot be installed (None:
-    they can). Its items must be new: a name that the core or another plugin
-    already has is refused, so that no plugin changes another stack's items."""
+def fragment_problem(st, m):
+    """Why a plugin's description or schema items cannot be added to the model m of the stacks before it
+    (None: they can). Its items must be new: a name that the core or another plugin already has is refused, so that no
+    plugin changes another stack's items."""
     info = st.info if isinstance(st.info, dict) else {}
     for k in ('title', 'description', 'node', 'root'):
         if not isinstance(info.get(k), str) or not info[k]:
@@ -60,16 +106,16 @@ def fragment_problem(st):
             seen.add((kind, n))
         return None
     for kind, names, table in (
-            ('metric', f.get('metrics', {}), METRICS), ('measurement', f.get('sets', {}), MEASURE_SETS),
-            ('condition', f.get('conditions', {}), CONDITION_KINDS),
-            ('condition field', [x[0] for x in f.get('condition_props', [])], COND_PROPS),
-            ('action', f.get('actions', {}), ACTIONS), ('action field', f.get('action_props', {}), ACTION['properties']),
-            ('block', f.get('blocks', {}), BLOCKS)):
+            ('metric', f.get('metrics', {}), m.metrics), ('measurement', f.get('sets', {}), m.sets),
+            ('condition', f.get('conditions', {}), m.condition_kinds),
+            ('condition field', [x[0] for x in f.get('condition_props', [])], m.condition_props),
+            ('action', f.get('actions', {}), m.actions), ('action field', f.get('action_props', {}), m.action['properties']),
+            ('block', f.get('blocks', {}), m.blocks)):
         why = new(kind, names, table)
         if why:
             return why
-    for k, m in f.get('metrics', {}).items():
-        if not (isinstance(m, tuple) and len(m) == 4):
+    for k, x in f.get('metrics', {}).items():
+        if not (isinstance(x, tuple) and len(x) == 4):
             return f'its metric "{k}" is not (unit, description, set, worse)'
     for k, c in f.get('conditions', {}).items():
         if not (isinstance(c, dict) and isinstance(c.get('info'), tuple) and len(c['info']) == 3):
@@ -84,20 +130,19 @@ def fragment_problem(st):
         if not (isinstance(b, dict) and all(x in b for x in ('title', 'doc', 'params', 'expand', 'map'))):
             return f'its block "{k}" lacks title, doc, params, expand or map'
     for b, params in f.get('block_params', {}).items():
-        if b not in BLOCKS:
+        if b not in m.blocks:
             return f'block_params for the unknown block "{b}"'
-        why = new(f'parameter of {b}', params, BLOCKS[b]['params'])
+        why = new(f'parameter of {b}', params, m.blocks[b]['params'])
         if why:
             return why
     for kind, extra in f.get('condition_fields', {}).items():
-        if kind not in _COND_INFO:
+        if kind not in m.condition_info:
             return f'condition_fields for the unknown condition "{kind}"'
     return None
 
 
-def extend(st):
-    """Add a stack's own items (Stack.fragment) to the tables of the schema,
-    the catalog and the dry run. Called once per stack by stacks.registry().
+def _add(m, f):
+    """Add a stack's own items (its Stack.fragment f) to the model m.
 
     fragment keys: metrics {name: (unit, description, set, worse)},
     metric_titles {name: title}, sets {name: description}, conditions {kind:
@@ -108,46 +153,45 @@ def extend(st):
     text: added to the action's description, rule: an if/then rule, words:
     f(a)}}, action_props {field: schema}, blocks {name: block, its optional
     phase_title: f(p)}, block_params {core block: {parameter: schema}}."""
-    f = st.fragment or {}
-    METRICS.update(f.get('metrics', {}))
-    METRIC_TITLES.update(f.get('metric_titles', {}))
-    MEASURE_SETS.update(f.get('sets', {}))
+    m.metrics.update(f.get('metrics', {}))
+    m.metric_titles.update(f.get('metric_titles', {}))
+    m.sets.update(f.get('sets', {}))
     for k, c in f.get('conditions', {}).items():
-        CONDITION_KINDS.append(k)
-        _COND_INFO[k] = c['info']
+        m.condition_kinds.append(k)
+        m.condition_info[k] = c['info']
         if c.get('text'):
-            COND_PROPS['is']['description'] += '; ' + c['text']
+            m.condition_props['is']['description'] += '; ' + c['text']
         if c.get('words'):
-            _COND_WORDS[k] = c['words']
+            m.condition_words[k] = c['words']
     for k, x, after in f.get('condition_props', []):
-        for d in (COND_PROPS, START['properties'], END['properties']):
+        for d in (m.condition_props, m.start['properties'], m.end['properties']):
             _insert_after(d, k, after, x)
     for kind, extra in f.get('condition_fields', {}).items():
-        fields = _COND_INFO[kind][2]
+        fields = m.condition_info[kind][2]
         for k, after in extra:
             fields.insert(fields.index(after) + 1 if after in fields else len(fields), k)
     for k, a in f.get('actions', {}).items():
-        ACTIONS.append(k)
-        _ACTION_INFO[k] = a['info']
+        m.actions.append(k)
+        m.action_info[k] = a['info']
         if a.get('text'):
-            ACTION['properties']['do']['description'] += '; ' + a['text']
+            m.action['properties']['do']['description'] += '; ' + a['text']
         if a.get('rule'):
-            ACTION['allOf'].append(a['rule'])
+            m.action['allOf'].append(a['rule'])
         if a.get('words'):
-            _ACTION_WORDS[k] = a['words']
-    ACTION['properties'].update(f.get('action_props', {}))
+            m.action_words[k] = a['words']
+    m.action['properties'].update(f.get('action_props', {}))
     for k, b in f.get('blocks', {}).items():
-        BLOCKS[k] = b
+        m.blocks[k] = b
         if b.get('phase_title'):
-            _BLOCK_TITLES[k] = b['phase_title']
+            m.block_titles[k] = b['phase_title']
     for b, params in f.get('block_params', {}).items():
-        BLOCKS[b]['params'].update(params)
+        m.blocks[b]['params'].update(params)
     # what is derived from the tables
-    COND_PROPS['metric']['enum'] = sorted(METRICS)
-    REL['properties']['metric']['enum'] = sorted(METRICS) + ['capacity_pps']
-    sets = MEASURE['properties']['sets']
-    sets['description'] = 'Any of: ' + '; '.join(f'{k}: {v}' for k, v in MEASURE_SETS.items())
-    sets['items'] = {'type': 'string', 'enum': list(MEASURE_SETS)}
+    m.condition_props['metric']['enum'] = sorted(m.metrics)
+    m.relative['properties']['metric']['enum'] = sorted(m.metrics) + ['capacity_pps']
+    sets = m.measure['properties']['sets']
+    sets['description'] = 'Any of: ' + '; '.join(f'{k}: {v}' for k, v in m.sets.items())
+    sets['items'] = {'type': 'string', 'enum': list(m.sets)}
 
 
 def core_vocab():

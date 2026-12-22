@@ -158,9 +158,9 @@ INTERFERER_KEYS = ['chan', 'level', 'at', 'pos', 'eirp', 'pattern', 'hop', 'kind
                    'from', 'until']
 
 
-def default_op(metric):
-    """The comparison when a condition gives none: "worse than" the value."""
-    return '<' if METRICS.get(metric, ('', '', '', 'high'))[3] == 'low' else '>='
+def default_op(metric, metrics):
+    """The comparison when a condition gives none: "worse than" the value. metrics: the table, a stack's own included."""
+    return '<' if metrics.get(metric, ('', '', '', 'high'))[3] == 'low' else '>='
 
 
 ALL_SETS = ['traffic', 'queues', 'mesh', 'power', 'medium']

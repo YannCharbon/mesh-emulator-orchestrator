@@ -48,7 +48,7 @@ import topology  # noqa: E402
 from scenario_base import Abort, Skip, Stop  # noqa: E402,F401
 from measure import OUTCOMES, mean_ma, medium_shares, was_off, window_charge  # noqa: E402
 from simlib import compress_ids  # noqa: E402
-from scenario_schema import (FORMAT, METRICS, SAMPLED, BLOCKS, schema, check, dry, expand,  # noqa: E402
+from scenario_schema import (FORMAT, SAMPLED, installed, schema, check, dry, expand,  # noqa: E402
                              PER_NODE, RANK_METRICS, RANKED_PICKS, RANK_ALIASES, OMITTED, fmt_value, stack_of,
                              catalog, not_installed, settings_of, report_of, part_of, condition_of, selector_of,
                              relative_of, rate_of, load_of)
@@ -514,7 +514,7 @@ class Driver:
             vals = [(v[key], n) for n, v in pn.items() if n != 0 and v.get(key) is not None]
             if not vals:
                 continue
-            low = METRICS[metric][3] == 'low'
+            low = installed().metrics[metric][3] == 'low'
             v, n = (min if low else max)(vals, key=lambda x: (x[0], -x[1]) if not low else (x[0], x[1]))
             out[metric] = {'node': n, 'value': round(v, 6)}
             if metric in ('pdr', 'loss') or metric.startswith('rtt.'):
@@ -897,7 +897,7 @@ class Driver:
                 out |= self.sets_for(x)
             return out
         if c.get('is') == 'metric':
-            need = METRICS[c['metric']][2]
+            need = installed().metrics[c['metric']][2]
             return {'queues' if need == 'queues' else need}
         if c.get('is') in ('formed', 'repaired', 'node_event'):
             return {'mesh'}
@@ -983,7 +983,7 @@ class Driver:
             t_to = self.now - self.drain
             if t_to - w < ctx.get('t_start', 0) - 1e-9:
                 return False, f'{c["metric"]}: window of {w} s not full yet'
-            sets = {METRICS[c['metric']][2]}
+            sets = {installed().metrics[c['metric']][2]}
             if self.needs_net(sets):
                 self.refresh(net=True)
             t_from = max(t_to - w, ctx.get('t_start', 0))
@@ -1509,7 +1509,7 @@ def main(argv):
     if argv[0] == '--blocks':
         print(json.dumps({n: {'title': b['title'], 'description': b['doc'],
                               'parameters': b['params'], 'required': b.get('required', [])}
-                          for n, b in BLOCKS.items()}, indent=1, default=str))
+                          for n, b in installed().blocks.items()}, indent=1, default=str))
         return 0
     if argv[0] in ('--check', '--dry'):
         try:

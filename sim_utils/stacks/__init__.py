@@ -52,7 +52,7 @@ class Stack:
     # phase_fields, top_level. None: computed by register() (Wi-SUN: the
     # core's items)
     vocab = None
-    # The stack's additions to the scenario schema (scenario_schema.extend)
+    # The stack's additions to the scenario schema (scenario_schema.model)
     fragment = {}
     # Settings whose default differs for this stack
     defaults = {}
@@ -273,7 +273,6 @@ def registry():
     import scenario_schema
     from stacks import wisun
     _register(wisun.STACK, scenario_schema)
-    scenario_schema.freeze_core()
     for d in plugin_dirs():
         for name in _discover(d):
             if _ONLY is not None and name != f'wssim_stack_{_ONLY}':
@@ -301,18 +300,16 @@ def registry():
 
 
 def _register(st, schema_mod, name=None):
-    """Install a stack: its description and fragment checked first (a
-    refusal leaves the tables as they were), then its items added. A plugin
-    that fails is refused (REFUSED), Wi-SUN goes on."""
+    """Install a stack: its description and fragment checked first, then its items added to those of the stacks before it.
+    A plugin that fails is refused (REFUSED), Wi-SUN goes on."""
     if name is None:                    # the built-in Wi-SUN: a failure is a bug
-        schema_mod.extend(st)
         st.vocab = schema_mod.core_vocab() if st.vocab is None else st.vocab
         _REG[st.id] = st
         return True
-    why = schema_mod.fragment_problem(st)
+    why = schema_mod.fragment_problem(st, schema_mod.installed())
     if why is None:
         try:
-            schema_mod.extend(st)
+            schema_mod.model([*_REG.values(), st])
         except Exception as e:          # noqa: BLE001
             why = f'its schema items could not be added ({type(e).__name__}: {e})'
     if why is not None:

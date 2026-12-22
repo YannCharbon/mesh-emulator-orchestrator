@@ -7,11 +7,11 @@ import math, re
 
 import stacks
 
-from scenario_vocab import (ACTIONS, CONDITION_KINDS, DISRUPTIONS, MEASURE_SETS, METRICS, METRIC_TITLES, NODE_EVENTS, PER_NODE,
-                            PICKS, RANKED_PICKS, RANK_METRICS, SELECTS)
-from scenario_fields import COND_PROPS, PHASE, SETTINGS, schema_top_fields
+from scenario_vocab import DISRUPTIONS, NODE_EVENTS, PER_NODE, PICKS, RANKED_PICKS, RANK_METRICS, SELECTS
+from scenario_fields import schema_top_fields
 from scenario_defaults import selector_of
-from scenario_blocks import BLOCKS, params_of
+from scenario_model import installed
+from scenario_entries import params_of
 from scenario_catalog import legacy_schema, schema
 from scenario_expansion import expand, expand_block, stack_of, step_name
 from scenario_interferer import check_interferer, interferer_name_issue
@@ -39,6 +39,7 @@ def _not_in(stack, kind, name):
 
 def _stack_checks(doc, errs):
     """Refuse what the file's stack lacks (docs/SCENARIOS.md §13)."""
+    m = installed()
     stack = doc.get('stack', stacks.DEFAULT)
     reg = stacks.registry()
     if stack not in reg:
@@ -62,22 +63,22 @@ def _stack_checks(doc, errs):
     def cond(c, path):
         if not isinstance(c, dict):
             return
-        if c.get('is') in CONDITION_KINDS and c['is'] not in v['conditions']:
+        if c.get('is') in m.condition_kinds and c['is'] not in v['conditions']:
             bad(path + '/is', 'conditions', c['is'])
         if c.get('event') in NODE_EVENTS and c['event'] not in v['node_events']:
             bad(path + '/event', 'node_events', c['event'])
-        if c.get('metric') in METRICS and c['metric'] not in v['metrics']:
+        if c.get('metric') in m.metrics and c['metric'] not in v['metrics']:
             bad(path + '/metric', 'metrics', c['metric'])
         if v['condition_fields'] is not None:
             for k in c:
-                if k not in v['condition_fields'] and k in COND_PROPS:
+                if k not in v['condition_fields'] and k in m.condition_props:
                     bad(f'{path}/{k}', 'condition_fields', k)
         if 'nodes' in c:
             sel(c['nodes'], path + '/nodes')
         for i, x in enumerate(c.get('of') or []):
             cond(x, f'{path}/of/{i}')
         rel = c.get('relative_to')
-        if isinstance(rel, dict) and rel.get('metric') in METRICS and rel['metric'] not in v['metrics']:
+        if isinstance(rel, dict) and rel.get('metric') in m.metrics and rel['metric'] not in v['metrics']:
             bad(path + '/relative_to/metric', 'metrics', rel['metric'])
 
     for k in doc:
@@ -86,7 +87,7 @@ def _stack_checks(doc, errs):
     st = doc.get('settings')
     if isinstance(st, dict):
         for k in st:
-            if k not in v['settings'] and k in SETTINGS['properties']:
+            if k not in v['settings'] and k in m.settings['properties']:
                 bad('/settings/' + k, 'settings', k)
     for i, p in enumerate(doc.get('phases') or []):
         if not isinstance(p, dict):
@@ -94,29 +95,29 @@ def _stack_checks(doc, errs):
         path = f'/phases/{i}'
         if 'use' in p:
             use = p.get('use')
-            if use not in BLOCKS:
+            if use not in m.blocks:
                 continue                        # the schema's error
             if use not in v['blocks']:
                 bad(path + '/use', 'blocks', use)
                 continue
             allowed = v['block_params'].get(use)
             for k in p:
-                if allowed is not None and k not in allowed + ['use', 'name'] and k in BLOCKS[use]['params']:
+                if allowed is not None and k not in allowed + ['use', 'name'] and k in m.blocks[use]['params']:
                     errs.append({'path': f'{path}/{k}', 'message': _not_in(stack, 'block_params', k)})
             if 'nodes' in p:
                 sel(p['nodes'], path + '/nodes')
             continue
         for k in p:
-            if k not in v['phase_fields'] and k in PHASE['properties'] and not (k == 'load' and p[k] == 'keep'):
+            if k not in v['phase_fields'] and k in m.phase['properties'] and not (k == 'load' and p[k] == 'keep'):
                 bad(f'{path}/{k}', 'phase_fields', k)
         for j, x in enumerate(((p.get('measure') or {}).get('sets') or []) if isinstance(p.get('measure'), dict)
                               else []):
-            if x in MEASURE_SETS and x not in v['sets']:
+            if x in m.sets and x not in v['sets']:
                 bad(f'{path}/measure/sets/{j}', 'sets', x)
         for j, a in enumerate(p.get('actions') or []):
             if not isinstance(a, dict):
                 continue
-            if a.get('do') is not None and a['do'] not in v['actions'] and a['do'] in ACTIONS:
+            if a.get('do') is not None and a['do'] not in v['actions'] and a['do'] in m.actions:
                 bad(f'{path}/actions/{j}/do', 'actions', a['do'])
             for o in reg.values():          # the fields a stack added, wherever they are
                 o.action_check(a, f'{path}/actions/{j}', errs)
@@ -139,7 +140,7 @@ class Validator:
 
     def __init__(self, root, blocks=None):
         self.root = root
-        self.blocks = blocks or list(BLOCKS)    # the known blocks named in an error
+        self.blocks = blocks or list(installed().blocks)    # the known blocks named in an error
 
     def resolve(self, s):
         while '$ref' in s:
@@ -239,6 +240,7 @@ def _cond_kinds(c):
 
 
 def _semantic(doc, errs):
+    titles = installed().metric_titles
     earlier, labels = {}, set()
     off_steps = set()           # steps that switched nodes off (kill, leave)
     names = set()
@@ -259,8 +261,8 @@ def _semantic(doc, errs):
             elif rel.get('metric') == 'capacity_pps' and 'repeat' not in earlier.get(rel['phase'], {}):
                 errs.append({'path': path + '/relative_to/metric', 'message': f'"{rel["phase"]}" is not a capacity search'})
         if c.get('over') == 'worst_node' and c.get('is') == 'metric' and c.get('metric') not in PER_NODE:
-            errs.append({'path': path + '/over', 'message': f'{METRIC_TITLES.get(c.get("metric"), "this metric")[:1].upper()}'
-                         f'{METRIC_TITLES.get(c.get("metric"), "this metric")[1:]} has no value per router: use the '
+            errs.append({'path': path + '/over', 'message': f'{titles.get(c.get("metric"), "this metric")[:1].upper()}'
+                         f'{titles.get(c.get("metric"), "this metric")[1:]} has no value per router: use the '
                          'whole network'})
         if c.get('over') == 'worst_node' and c.get('per_hop'):
             errs.append({'path': path + '/per_hop', 'message': 'Per hop count does not go with the worst router'})
@@ -344,7 +346,7 @@ def _step_checks(doc, errs):
     for i, p in enumerate(phases):
         if not isinstance(p, dict):
             continue
-        name = step_name(p) if p.get('use') in BLOCKS else p.get('name')
+        name = step_name(p) if p.get('use') in installed().blocks else p.get('name')
         if p.get('use') == 'node_outage':
             mode = params_of('node_outage', p)['mode']
             if mode == 'on':
@@ -406,7 +408,7 @@ def _map_block_errors(doc, errs):
         use = doc['phases'][i].get('use')
         parts = len(expand_block(use, doc['phases'][i], stack_of(doc)))
         param = None
-        mp = BLOCKS[use]['map']
+        mp = installed().blocks[use]['map']
         for k, v in (mp(doc['phases'][i]) if callable(mp) else mp).items():
             kp, _, kr = k.partition('/')
             if int(kp) % parts == part and (rest == kr or rest.startswith(kr + '/')):
@@ -433,7 +435,7 @@ def check(doc, topology=None):
     errs = []
     stack = stack_of(doc)
     st = stacks.get(stack)
-    Validator(sch, [b for b in BLOCKS if b in st.vocab['blocks']]).run(doc, sch, '', errs)
+    Validator(sch, [b for b in installed().blocks if b in st.vocab['blocks']]).run(doc, sch, '', errs)
     sem = []
     try:
         _semantic(doc, sem)

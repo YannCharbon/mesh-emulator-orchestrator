@@ -23,14 +23,16 @@ from scenario_fields import (  # noqa: F401
     S, obj, when, exclusive, SELECTOR, REL, COND_PROPS, COND_RULES, CONDITION, START, END, LOAD, ACTION, MEASURE,
     REPEAT, PHASE, SETTINGS, schema_top_fields, PLOT, REPORT)
 from scenario_defaults import (  # noqa: F401
-    OMITTED, UNDECLARED, defaults_of, selector_of, condition_of, relative_of, rate_of, load_of, part_of, settings_of,
-    report_of, plot_of, phase_defaults, effective_settings)
+    OMITTED, UNDECLARED, defaults_of, selector_of, relative_of, rate_of, load_of, settings_of,
+    report_of, plot_of)
 from scenario_blocks import (  # noqa: F401
-    SEL_HOP1_WORST, node_outage, _node_outage, START_TIMES_BASELINE, BLOCKS, name_default, params_of)
+    SEL_HOP1_WORST, node_outage, _node_outage, START_TIMES_BASELINE, BLOCKS, complete)
 from scenario_model import (  # noqa: F401
-    fragment_problem, extend, core_vocab)
+    model, installed, fragment_problem, core_vocab)
+from scenario_entries import (  # noqa: F401
+    params_of, condition_of, part_of, phase_defaults, effective_settings)
 from scenario_catalog import (  # noqa: F401
-    freeze_core, catalog, block_schema, legacy_schema, schema)
+    catalog, block_schema, legacy_schema, schema)
 from scenario_expansion import (  # noqa: F401
     stack_of, expand_block, expand, step_name)
 from scenario_interferer import (  # noqa: F401

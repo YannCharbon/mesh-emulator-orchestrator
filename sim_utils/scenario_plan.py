@@ -4,7 +4,8 @@ import math
 
 import stacks
 
-from scenario_defaults import effective_settings, part_of, phase_defaults, report_of, settings_of
+from scenario_defaults import report_of, settings_of
+from scenario_entries import effective_settings, part_of, phase_defaults
 from scenario_expansion import expand, stack_of
 from scenario_words import cond_words, phase_title, step_title
 

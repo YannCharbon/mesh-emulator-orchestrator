@@ -97,6 +97,32 @@ def test_core():
           and runlog.stats([1, 2, 3])['n'] == 3, 'interface 1: compress_ids, children, stats')
 
 
+def test_model():
+    """The tables per set of stacks are built by a function: nothing is changed in place, the order of use is indifferent."""
+    sch = scenario_schema
+    before = json.dumps([sch.METRICS, sch.COND_PROPS, sch.ACTION, sch.REL, sch.BLOCKS], default=str)
+
+    class Other(stacks.Stack):
+        id = 'other'
+        fragment = {'metrics': {'other.x': ('', 'X', 'other', 'low')}, 'sets': {'other': 'Its measurements'},
+                    'conditions': {'other': {'info': ('Other', 'Other', ['nodes']), 'text': 'other: something else'}},
+                    'condition_props': [('other_s', sch.S('number', 'Other', 'Other', default=3), 'nodes')],
+                    'block_params': {'formed': {'other': sch.S('boolean', 'Other', 'Other', default=True)}}}
+    core, one, again = sch.model([]), sch.model([Other()]), sch.model([])
+    check(core.__dict__ == again.__dict__ and before == json.dumps([sch.METRICS, sch.COND_PROPS, sch.ACTION, sch.REL,
+                                                                    sch.BLOCKS], default=str),
+          'model: the core and the model without the stack are unchanged')
+    check('other.x' in one.metrics and 'other.x' not in core.metrics and 'other.x' in one.relative['properties']['metric']['enum']
+          and one.condition['properties'] is one.condition_props and one.end['properties']['other_s']['default'] == 3
+          and one.condition_props['is']['description'].endswith('other: something else')
+          and 'other' in one.blocks['formed']['params'] and 'other' not in core.blocks['formed']['params'],
+          'model: the items of a stack are in its model alone')
+    a, b = sch.schema(core), sch.schema(one)
+    check(a == sch.schema() and a != b and b['$defs']['selector'] == a['$defs']['selector']
+          and a['$defs']['phase']['properties']['load'] == b['$defs']['phase']['properties']['load'],
+          'model: the schema of a model')
+
+
 def test_same_as_main():
     """Invalid Wi-SUN files without "stack": the same errors as main's validator gave (validator_main.json)."""
     ref = json.load(open(os.path.join(HERE, 'validator_main.json')))
@@ -282,6 +308,7 @@ def main():
     os.makedirs(scratch)
     test_core()
     test_shared_classes()
+    test_model()
     test_same_as_main()
     w = test_catalog()
     test_plugin(scratch, w)

@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Selections, conditions and steps in plain words, for the plan and the run's log."""
-from scenario_vocab import METRICS, METRIC_TITLES, RANK_ALIASES, RANK_METRICS
-from scenario_defaults import condition_of, rate_of, relative_of, selector_of
-from scenario_blocks import BLOCKS, params_of
-from scenario_model import _ACTION_WORDS, _BLOCK_TITLES, _COND_WORDS
+from scenario_vocab import RANK_ALIASES, RANK_METRICS
+from scenario_defaults import rate_of, relative_of, selector_of
+from scenario_model import installed
+from scenario_entries import condition_of, params_of
 
 
 def fmt_value(v, unit):
@@ -76,6 +76,7 @@ def cond_words(c, start=True):
     if 'after_s' in c and 'is' not in c:
         return f'after {c["after_s"]:g} s'
     c = condition_of(c)
+    tables = installed()
     k = c['is']
     if k == 'immediately':
         return 'right after the previous step' if start else 'at once'
@@ -101,19 +102,19 @@ def cond_words(c, start=True):
         return f'when {sel_words(c.get("nodes"))} {ev}'
     if k == 'repaired':
         return 'when the mesh is repaired' + (' end to end' if c.get('e2e') else '')
-    if k in _COND_WORDS:
-        return _COND_WORDS[k](c, start)
+    if k in tables.condition_words:
+        return tables.condition_words[k](c, start)
     if k == 'metric':
         m = c.get('metric')
-        unit = METRICS.get(m, ('',))[0]
-        title = METRIC_TITLES.get(m, m)
+        unit = tables.metrics.get(m, ('',))[0]
+        title = tables.metric_titles.get(m, m)
         if c.get('over') == 'worst_node':
             title += ' of the worst router'
         op = c['op']
         if 'relative_to' in c:
             r = relative_of(c['relative_to'])
             rm = r.get('metric', m)
-            ref = 'that' if rm == m else METRIC_TITLES.get(rm, rm).replace('the ', '', 1)
+            ref = 'that' if rm == m else tables.metric_titles.get(rm, rm).replace('the ', '', 1)
             thr = f'{_times(r["factor"])} {ref} of step "{r.get("phase")}"'
         else:
             thr = fmt_value(c.get('value'), unit)
@@ -127,6 +128,7 @@ def cond_words(c, start=True):
 
 def phase_title(p):
     """What a phase does, in plain words."""
+    tables = installed()
     b = p.get('x_block')
     acts = []
     for a in p.get('actions') or []:
@@ -149,12 +151,12 @@ def phase_title(p):
             acts.append('split the network in two')
         elif do == 'mark':
             acts.append('write a mark in the logs')
-        elif do in _ACTION_WORDS:
-            acts.append(_ACTION_WORDS[do](a))
+        elif do in tables.action_words:
+            acts.append(tables.action_words[do](a))
     if b == 'formed':
         return 'Wait for the network to form'
-    if b in _BLOCK_TITLES:
-        return _BLOCK_TITLES[b](p)
+    if b in tables.block_titles:
+        return tables.block_titles[b](p)
     if b == 'probe' or (b in ('capacity', 'capacity_check') and 'repeat' not in p):
         return 'Light-load baseline: RTT, one-way delay and delivery ratio per hop count'
     if 'repeat' in p:
@@ -166,7 +168,7 @@ def phase_title(p):
     if isinstance(load, dict) and 'rate_of' in load:
         r = rate_of(load)
         rm = r['metric']
-        what = 'capacity' if rm == 'capacity_pps' else METRIC_TITLES.get(rm, rm).replace('the ', '', 1)
+        what = 'capacity' if rm == 'capacity_pps' else tables.metric_titles.get(rm, rm).replace('the ', '', 1)
         txt += (', ' if txt else '') + f'at {100 * r["factor"]:g} % of the {what} measured in step ' \
                                        f'"{r.get("phase")}"'
     elif load == 'off':
@@ -183,6 +185,6 @@ def step_title(p):
     if p.get('use') == 'node_outage':
         return {'off_then_on': 'Switch nodes off, then back on', 'on': 'Switch nodes back on'}.get(
             params_of('node_outage', p)['mode'], 'Switch nodes off')
-    if p.get('use') in BLOCKS:
-        return BLOCKS[p['use']]['title']
+    if p.get('use') in installed().blocks:
+        return installed().blocks[p['use']]['title']
     return p.get('name')

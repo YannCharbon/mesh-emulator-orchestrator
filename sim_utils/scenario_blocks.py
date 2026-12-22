@@ -10,7 +10,17 @@ SEL_HOP1_WORST = {'select': 'hop', 'hop': 1, 'pick': 'largest_subtree'}
 PROBE_INTERVAL_S, PROBE_MAX_PPS = 30, 0.5
 
 
-# The expansions below read an entry with every default filled in (params_of).
+def name_default(b, use):
+    """The x-default of the name of an entry of block b, whose identifier is use."""
+    return b.get('name_default', {'value': use, 'text': 'the block\'s name'})
+
+
+def complete(b, use, p):
+    """An entry of block b with every default filled in, its name included."""
+    return defaults_of(dict(b['params'], name={'x-default': name_default(b, use)}), p, also=b.get('defaults'))
+
+
+# The expansions below read a complete entry.
 
 def _probe_phase(name, p):
     load = {'flows': p['flows'], 'payload_b': p['payload_b'], 'dist': 'exp'}
@@ -24,8 +34,8 @@ def _probe_phase(name, p):
 
 def _own_probe(name, p):
     """The light-load probe of a capacity search with the reference "self", of its probe_s and its load."""
-    return _probe_phase(name, params_of('probe', {'duration_s': p['probe_s'], 'flows': p['flows'],
-                                                  'payload_b': p['payload_b']}))
+    return _probe_phase(name, complete(BLOCKS['probe'], 'probe', {
+        'duration_s': p['probe_s'], 'flows': p['flows'], 'payload_b': p['payload_b']}))
 
 
 def _expand_capacity(p, name, base, start_load):
@@ -111,7 +121,8 @@ def _outage_load(p):
 
 
 def _outage_name(p):
-    return p.get('name') or params_of('node_outage', {k: v for k, v in p.items() if k != 'name'})['name']
+    return p.get('name') or complete(BLOCKS['node_outage'], 'node_outage',
+                                     {k: v for k, v in p.items() if k != 'name'})['name']
 
 
 def _outage_back(name, nodes, max_s, sets=None):
@@ -125,7 +136,7 @@ def node_outage(p, sets=None, with_load=True):
     """sets: the measurements (default ALL_SETS); with_load False: no load
     (a stack's own version of the block, Stack.expand)."""
     name = _outage_name(p)
-    p = params_of('node_outage', p)
+    p = complete(BLOCKS['node_outage'], 'node_outage', p)
     mode, max_s = p['mode'], p['max_s']
     sets = sets or ALL_SETS
     load = _outage_load(p) if with_load else {}
@@ -395,19 +406,8 @@ BLOCKS = {
 }
 
 
-def name_default(use):
-    """The x-default of a block entry's name."""
-    return BLOCKS[use].get('name_default', {'value': use, 'text': 'the block\'s name'})
-
-
-def params_of(use, p):
-    """A block entry with every default filled in, its name included."""
-    b = BLOCKS[use]
-    return defaults_of(dict(b['params'], name={'x-default': name_default(use)}), p, also=b.get('defaults'))
-
-
 def _reading_defaults(use, f):
-    return lambda p: f(params_of(use, p))
+    return lambda p: f(complete(BLOCKS[use], use, p))
 
 
 for _use, _b in BLOCKS.items():
