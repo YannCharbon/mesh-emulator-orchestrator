@@ -5,12 +5,13 @@ are known. No emulator program runs: about one second.
 
 usage: test_report.py <scratch dir>   (default: $TMPDIR; files go to <dir>/test_report, removed at the end)
 """
-import json, os, shutil, sys
+import ast, glob, json, os, shutil, sys
 
 os.environ.pop('WSSIM_STACKS', None)        # the core alone: its schema is docs/scenario.schema.json
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..'))
-import report, runlog, scenario, topology  # noqa: E402
+SIM = os.path.normpath(os.path.join(HERE, '..'))
+sys.path.insert(0, SIM)
+import report, runlog, scenario, scenario_schema, topology  # noqa: E402
 
 T0 = 1700000000
 FAILS = []
@@ -337,6 +338,58 @@ def test_probe_validator():
           'schema: the legacy blocks are hidden')
 
 
+def literal_defaults(source, fields):
+    """[(line, field)] of the calls .get(FIELD, LITERAL) in a source: a default written beside the schema's."""
+    out = []
+    for n in ast.walk(ast.parse(source)):
+        if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ('get', 'setdefault', 'pop')
+                and len(n.args) == 2 and isinstance(n.args[0], ast.Constant) and n.args[0].value in fields):
+            continue
+        try:
+            v = ast.literal_eval(n.args[1])
+        except ValueError:
+            continue
+        if v not in (None, '', [], {}):
+            out.append((n.lineno, n.args[0].value))
+    return out
+
+
+def test_defaults():
+    """Every default of a scenario field is read from the schema's own declaration (scenario_schema.defaults_of)."""
+    sch = scenario.schema()
+    fields = {k for d in list(sch['$defs'].values()) + [sch, sch['properties']['settings'], sch['properties']['report']]
+              for part in [d] + list(d.get('properties', {}).values()) for k in part.get('properties', {})}
+    # A name shared with a record of the run: the flow a phase measured, the counters of the medium
+    records = {'flow'}
+    left = []
+    files = sorted(glob.glob(os.path.join(SIM, 'scenario*.py')) + glob.glob(os.path.join(SIM, 'scenario_model', '*.py'))
+                   + glob.glob(os.path.join(SIM, 'stacks', '*.py')) + [os.path.join(SIM, 'report.py')])
+    for f in files:
+        left += [f'{os.path.basename(f)}:{n} {k}' for n, k in literal_defaults(open(f).read(), fields - records)]
+    check(len(fields) > 80 and not left, f'defaults: no literal default of one of the {len(fields)} fields in {len(files)} files ({left})')
+    check([k for _, k in literal_defaults('a.get("mul", 1.5); b.get("e2e", False); c.get("flows", ["up"]); d.get("nodes"); '
+                                          'e.get("actions", []); f.get("settle_s", 0); g.get("mul", x)', fields)]
+          == ['mul', 'e2e', 'flows', 'settle_s'], 'defaults: the search finds them')
+    # An entry without its parameters expands as the entry that states every one of them
+    for use, b in scenario_schema.BLOCKS.items():
+        given = {'use': use, **{k: {'spec': 'chan=0,level=-70'}[k] for k in b.get('required', [])}}
+        full = scenario_schema.params_of(use, given)
+        said = {k: x['default'] for k, x in b['params'].items() if 'default' in x and k not in b.get('defaults', {})}
+        check(b['expand'](given) == b['expand'](full) and all(full[k] == v for k, v in said.items()) and 'name' in full,
+              f'defaults: {use}, {len(full) - len(given)} filled in')
+    # and follows a default changed in the schema
+    x = scenario_schema.BLOCKS['capacity']['params']['mul']
+    old, x['default'] = x['default'], 1.75
+    try:
+        check(scenario_schema.expand({'phases': [{'use': 'capacity'}]})[0]['repeat']['mul'] == 1.75, 'defaults: the schema\'s is the one used')
+    finally:
+        x['default'] = old
+    c = scenario_schema.condition_of
+    check(c({'is': 'formed'})['milestone'] == 'ready' and c({'is': 'node_event'})['milestone'] == 'operational'
+          and c({'is': 'metric', 'metric': 'pdr'})['op'] == '<' and c({'is': 'metric', 'metric': 'loss'})['op'] == '>='
+          and c({}, {'min_samples': 7})['min_samples'] == 7 and 'flow' not in c({}), 'defaults: the rules of a condition\'s fields')
+
+
 def test_per_node(scratch):
     """Per-node values: a minimum of packets per router (2), the down flow counted for its router (3)."""
     r = runlog.Run.__new__(runlog.Run)
@@ -407,6 +460,7 @@ def main():
     test_restart_counters(scratch)
     test_validator()
     test_probe_validator()
+    test_defaults()
     test_per_node(scratch)
     test_series(scratch)
     shutil.rmtree(scratch, ignore_errors=True)

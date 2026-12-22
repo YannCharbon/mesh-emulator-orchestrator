@@ -47,8 +47,9 @@ import topology  # noqa: E402
 
 from scenario_base import Abort, Skip, Stop  # noqa: E402,F401
 from scenario_schema import (FORMAT, METRICS, SAMPLED, BLOCKS, schema, check, dry, expand,  # noqa: E402
-                             default_op, PER_NODE, RANK_METRICS, RANKED_PICKS, REPORT_WINDOW_S,
-                             RANK_ALIASES, fmt_value, stack_of, catalog, not_installed)
+                             PER_NODE, RANK_METRICS, RANKED_PICKS, RANK_ALIASES, OMITTED, fmt_value, stack_of,
+                             catalog, not_installed, settings_of, report_of, part_of, condition_of, selector_of,
+                             relative_of, rate_of, load_of)
 
 RESULT_FORMAT = 'wssim-scenario-result 1'
 EVENTS_FORMAT = 'wssim-scenario-events 1'     # the first line of EVENTS_FILE names it
@@ -86,9 +87,12 @@ class Driver:
     def __init__(self, ctl, rundir, doc, programs=None, log=sys.stderr):
         self.doc = doc
         self.phases = expand(doc)
-        self.settings = doc.get('settings', {})
-        self.poll = self.settings.get('poll_s', 5)
-        self.drain = self.settings.get('drain_s', 10)
+        # The stack (docs/SCENARIOS.md §13, sim_utils/stacks): its adapter
+        # reads and polls the nodes and does what differs per stack
+        self.stack = stacks.get(stack_of(doc))
+        self.settings = settings_of(doc, self.stack)
+        self.poll = self.settings['poll_s']
+        self.drain = self.settings['drain_s']
         self.dir = rundir
         self.run = runlog.Run(rundir)
         self.log = log
@@ -132,8 +136,8 @@ class Driver:
         self.link_levels = None     # {frozenset of two nodes: dBm} of topology.txt, read once
         self.graph = None           # hearing graph {node: {neighbour: dBm}}, asked once
         self.cut = set()            # (src, dst) links cut by the scenario
-        self.min_samples = self.settings.get('min_samples', 100)
-        self.min_node_samples = self.settings.get('min_node_samples', 5)
+        self.min_samples = self.settings['min_samples']
+        self.min_node_samples = self.settings['min_node_samples']
         self.rank_sent = None
         self.off = {}               # node -> [[t_off, t_on or None]]: when the scenario had it switched off
         self.seq = 0                # node commands: sequence of their acknowledgements
@@ -141,7 +145,7 @@ class Driver:
         self.disruptions = []       # every disruption, tracked until repaired or the end
         self.last_track = None
         self.restart_times = {}     # node -> virtual times it was started again
-        self.window_s = (doc.get('report') or {}).get('window_s', REPORT_WINDOW_S)
+        self.window_s = report_of(doc)['window_s']
         self.next_tick = self.window_s
         self.snaps = []             # (t, power snapshot) of every snapshot
         self.ctr_samples = []       # (t, counters with "_rx") of every counters() call
@@ -154,10 +158,7 @@ class Driver:
                                       't_end_s': None, **({'block_title': st['block_title']} if 'block_title' in st
                                                           else {})} for st in self.plan['steps']]
         self.record['window_s'] = self.window_s
-        # The stack (docs/SCENARIOS.md §13, sim_utils/stacks): its adapter
-        # reads and polls the nodes and does what differs per stack
-        self.stack = stacks.get(stack_of(doc))
-        self.parent_min_dbm = self.settings.get('parent_min_dbm', self.stack.defaults.get('parent_min_dbm', -80))
+        self.parent_min_dbm = self.settings['parent_min_dbm']
         self.soft_seqs = set()      # node commands whose refusal is recorded, not fatal
         self.soft_errors = {}       # seq -> reason
         if self.stack.id != stacks.DEFAULT:
@@ -344,8 +345,11 @@ class Driver:
         """Resolve a selector now: (node IDs, why)."""
         par, dep, ch = self.topology()
         routers = [n for n in self.run.routers() if n not in self.killed]
-        k = sel.get('select', 'all')
+        # Drawn from the selector as the file wrote it, and read with its defaults
         rng = random.Random(f'{self.seed}:{self.now:.6f}:{json.dumps(sel, sort_keys=True)}')
+        deep_pick = sel.get('pick') or 'all'    # deepest: every one of the level, with a ranking too
+        sel = selector_of(sel)
+        k = sel['select']
         if k == 'id':
             cand, why = [sel['id']], f'node {sel["id"]}'
         elif k == 'ids':
@@ -353,7 +357,7 @@ class Driver:
         elif k == 'all':
             cand, why = routers, 'every router'
         elif k in ('hop', 'br_children'):
-            h = sel.get('hop', 1) if k == 'hop' else 1
+            h = sel['hop'] if k == 'hop' else 1
             cand, why = [n for n in routers if dep.get(n) == h], f'routers at hop {h}'
         elif k == 'ancestor':
             n, path = sel['of'], []
@@ -382,20 +386,19 @@ class Driver:
         elif k == 'deepest':
             # the deepest first: pick first / random take count nodes from
             # the deepest level down; pick all: every node of the deepest level
-            deep_pick = sel.get('pick', 'all')
             levels = sorted({dep[n] for n in routers if dep.get(n) is not None}, reverse=True)
-            if sel.get('pick', 'all') in ('all',) or not levels:
+            if deep_pick == 'all' or not levels:
                 cand = [n for n in routers if levels and dep.get(n) == levels[0]]
             else:
-                cand, need = [], sel.get('count', 1)
+                cand, need = [], sel['count']
                 for lv in levels:
                     cand += [n for n in routers if dep.get(n) == lv]
                     if len(cand) >= need:
                         break
-                if sel.get('pick') == 'first':
+                if deep_pick == 'first':
                     cand = sorted(cand, key=lambda n: (-dep[n], n))[:need]
                     sel = dict(sel, pick='all')
-                elif sel.get('pick') == 'random':
+                elif deep_pick == 'random':
                     if len(cand) > need:
                         top = [n for n in cand if dep[n] > dep[cand[-1]]]
                         last = [n for n in cand if dep[n] == dep[cand[-1]]]
@@ -405,13 +408,13 @@ class Driver:
         else:
             cand, why = [], 'nothing'
         cand = sorted(set(cand))
-        pick, count = sel.get('pick', 'top' if 'rank_by' in sel else 'all'), sel.get('count', 1)
+        pick, count = sel['pick'], sel['count']
         why = self.sa.select_why(k, sel, why)
         sub = {n: len(runlog.subtree(par, n)) for n in cand}
         self.last_sel = {'candidates': len(cand)}
         if pick in RANKED_PICKS:
             rb = RANK_ALIASES.get(sel['rank_by'], sel['rank_by'])
-            vals, win = self.rank_values(rb, sel.get('rank_window_s', 60), cand, par, ch)
+            vals, win = self.rank_values(rb, sel['rank_window_s'], cand, par, ch)
             ranked = sorted((n for n in cand if n != 0 and vals.get(n) is not None), key=lambda n: (-vals[n], n))
             unit, title = RANK_METRICS[rb][0], RANK_METRICS[rb][1]
             if pick == 'top':
@@ -440,8 +443,8 @@ class Driver:
             cand = sorted(rng.sample(cand, min(count, len(cand))))
             why += f', {len(cand)} drawn from the seed'
         elif pick == 'fraction':
-            cand = sorted(n for n in cand if rng.random() < sel.get('fraction', 1))
-            why += f', a fraction {sel.get("fraction")} drawn from the seed'
+            cand = sorted(n for n in cand if rng.random() < sel['fraction'])
+            why += f', a fraction {sel["fraction"]} drawn from the seed'
         elif pick == 'first':
             cand = cand[:count]
             why += ', the first'
@@ -552,8 +555,9 @@ class Driver:
             return
         base = dict(self.settings.get('load', {}))
         base.update(spec)
-        flows = base.get('flows', ['up'])
-        members, why = self.select(base.get('nodes', {'select': 'all'}))
+        full = load_of(base)
+        flows = full['flows']
+        members, why = self.select(full['nodes'])
         # Only routers with a route now take part (a parent chain to the border
         # router, from the samples select() just asked for): one cut off by a
         # failure would only lower the delivery ratio
@@ -567,18 +571,18 @@ class Driver:
         m = max(len(members), 1)
         if rate is None:
             if 'rate_of' in base:
-                ro = base['rate_of']
+                ro = rate_of(base)
                 ref = self.results.get(ro['phase'], {})
-                v = ref.get(ro.get('metric', 'capacity_pps'))
-                if v is None and ro.get('metric', 'capacity_pps') != 'capacity_pps':
+                v = ref.get(ro['metric'])
+                if v is None and ro['metric'] != 'capacity_pps':
                     v = self.metric_value(ref.get('metrics', {}), ro['metric'], ref.get('flow', 'up'))
                 if v is None:
-                    raise Abort(f'phase {ro["phase"]} has no {ro.get("metric", "capacity_pps")}')
-                rate = v * ro.get('factor', 1)
+                    raise Abort(f'phase {ro["phase"]} has no {ro["metric"]}')
+                rate = v * ro['factor']
             elif 'rate_pps' in base:
                 rate = base['rate_pps']
             else:
-                rate = m / base.get('interval_s', 30)
+                rate = m / full['interval_s']
                 if base.get('max_rate_pps'):
                     rate = min(rate, base['max_rate_pps'])
         if not rate or rate <= 0 or not math.isfinite(rate):
@@ -587,8 +591,8 @@ class Driver:
         self.step = (self.step + 1) % 256
         args = [f'flows={",".join(flows)}', f'interval_s={interval:.6f}',
                 f'down_interval_s={interval:.6f}', f'mcast_interval_s={1 / rate:.6f}',
-                f'p2p_interval_s={interval:.6f}', f'payload={base.get("payload_b", 64)}',
-                f'dist={base.get("dist", "exp")}', f'echo={"true" if base.get("echo", True) else "false"}',
+                f'p2p_interval_s={interval:.6f}', f'payload={full["payload_b"]}',
+                f'dist={full["dist"]}', f'echo={"true" if full["echo"] else "false"}',
                 'jitter_s=-1', 'after_ready_s=-1',
                 f'nodes={"all" if base.get("nodes") is None and not left_out else compress_ids(members)}',
                 f'step={self.step}']
@@ -596,10 +600,10 @@ class Driver:
         self.node('all', 'load set ' + self.load_args)
         self.load = {'flows': flows, 'rate_pps': rate, 'interval_s': interval, 'members': len(members),
                      'left_out': left_out, 'member_ids': members,
-                     'payload_b': base.get('payload_b', 64), 'dist': base.get('dist', 'exp'), 'spec': base}
+                     'payload_b': full['payload_b'], 'dist': full['dist'], 'spec': base}
         self.record['steps'][str(self.step)] = {'phase': phase_name, 'iteration': iteration, 't_s': self.now,
                                                'rate_pps': rate, 'interval_s': interval, 'flows': flows,
-                                               'members': len(members), 'payload_b': base.get('payload_b', 64)}
+                                               'members': len(members), 'payload_b': full['payload_b']}
         self.note(f'load {",".join(flows)} {rate:.4g} packets/s per flow ({len(members)} routers, '
                   f'one every {interval:.4g} s each), step tag {self.step}'
                   + (f'; without a route, left out: {compress_ids(left_out)}' if left_out else ''),
@@ -625,9 +629,9 @@ class Driver:
                                      lambda nm=nm: self.cmd('intf remove ' + nm)))
             self.note(f'interferer added: {spec} ({r})', 'action', do=do, spec=spec)
         elif do == 'interferer_remove':
-            r = self.cmd('intf remove ' + a.get('name', 'all'))
+            r = self.cmd('intf remove ' + a['name'])
             out['result'] = r
-            self.note(f'interferer {a.get("name", "all")} removed ({r})', 'action', do=do, name=a.get('name', 'all'))
+            self.note(f'interferer {a["name"]} removed ({r})', 'action', do=do, name=a['name'])
         else:
             if do == 'partition':
                 ga, wa = self.select(a['a'])
@@ -940,7 +944,8 @@ class Driver:
 
     def cond(self, c, ref_t, ctx):
         """Evaluate a condition now; returns (bool, detail)."""
-        k = c.get('is', 'immediately')
+        c = condition_of(c, self.settings)
+        k = c['is']
         if k == 'immediately':
             return True, 'immediately'
         if k == 'time':
@@ -977,7 +982,7 @@ class Driver:
         d = self.disruptions[-1]
         if d.get('open'):
             self.track()
-        key = 'repair_e2e_t_s' if c.get('e2e') else 'repair_t_s'
+        key = 'repair_e2e_t_s' if c['e2e'] else 'repair_t_s'
         ok = d[key] is not None
         n = len(d['affected'])
         return ok, self.sa.repaired_detail(d, ok, n, c)
@@ -991,12 +996,13 @@ class Driver:
         ph = self.results.get(rel['phase'])
         if ph is None:
             return None
-        name = rel.get('metric', metric)
+        rel = relative_of(rel, {'metric': metric})
+        name = rel['metric']
         if name in ('capacity_pps', 'offered_pps') and name in ph:
             v = ph[name]
         else:
             v = self.metric_value(ph.get('metrics', {}), name, ph.get('flow', 'up'), hop)
-        return None if v is None else v * rel.get('factor', 1)
+        return None if v is None else v * rel['factor']
 
     def compare(self, v, op, thr):
         return {'>=': v >= thr, '>': v > thr, '<=': v <= thr, '<': v < thr, '==': v == thr}[op]
@@ -1004,10 +1010,10 @@ class Driver:
     def cond_metric(self, c, ctx):
         m = ctx.get('metrics')
         if m is None:   # a trailing window, now
-            w = c.get('window_s', 60)
+            w = c['window_s']
             if c['metric'].startswith(SAMPLED):
                 # long enough for min_samples packets at the load in force
-                w = self.window_for(w, c.get('min_samples', self.min_samples), cap=10)
+                w = self.window_for(w, c['min_samples'], cap=10)
             t_to = self.now - self.drain
             if t_to - w < ctx.get('t_start', 0) - 1e-9:
                 return False, f'{c["metric"]}: window of {w} s not full yet'
@@ -1015,7 +1021,7 @@ class Driver:
             if self.needs_net(sets):
                 self.refresh(net=True)
             t_from = max(t_to - w, ctx.get('t_start', 0))
-            if c.get('over') == 'worst_node' and c['metric'] == 'power.avg_ma':
+            if c['over'] == 'worst_node' and c['metric'] == 'power.avg_ma':
                 sets.add('power')
             ca = self.ctr_at(t_from) if 'medium' in sets else None
             cb = self.counters() if 'medium' in sets else None
@@ -1024,19 +1030,19 @@ class Driver:
                 snaps = (self.snap_at(t_from), self._snap(f'cond:{self.now:.3f}'))
             m = self.window_metrics(t_from, t_to, self.now, sets, ca, cb, *snaps)
         flow = self.flow_of(c)
-        op = c.get('op') or default_op(c['metric'])
+        op = c['op']
         if c['metric'].startswith(SAMPLED):
             # too few packets in the window: not decided yet
-            need = c.get('min_samples', self.min_samples)
+            need = c['min_samples']
             sent = ((m.get('flows') or {}).get(flow) or {}).get('sent', 0)
             if sent < need:
                 return False, f'{c["metric"]}: {sent} packets in the window, {need} needed'
         hops = [None]
-        if c.get('per_hop'):
+        if c['per_hop']:
             f = (m.get('flows') or {}).get(flow, {})
             hops = sorted(int(h) for h in f.get('rtt_ms_by_hops' if c['metric'].startswith('rtt') else
                                                   'latency_ms_by_hops', {}))
-        over = c.get('over', 'mesh')
+        over = c['over']
         for h in hops:
             v = self.metric_value(m, c['metric'], flow, h, over)
             thr = self.ref_value(c['relative_to'], c['metric'], h) if c.get('relative_to') else c.get('value')
@@ -1138,19 +1144,19 @@ class Driver:
                       'step_started', step=p['x_index'], name=p.get('x_step_name'))
             self.write_result('running')
         # start
-        start = p.get('start')
-        if isinstance(start, dict) and start.get('is', 'immediately') != 'immediately':
+        start = part_of(p, 'start')
+        if start['is'] != 'immediately':
             ctx = {}
-            met, detail = self.wait(start, prev_end, start.get('timeout_s', 3600), ctx)
+            met, detail = self.wait(start, prev_end, start['timeout_s'], ctx)
             rec['start'] = {'t_s': round(self.now, 6), 'met': met, 'detail': detail,
-                            'timeout': not met, 'condition': start}
+                            'timeout': not met, 'condition': p['start']}
             if not met:
-                how = start.get('on_timeout', 'start')
+                how = start['on_timeout']
                 rec['start']['on_timeout'] = how
-                self.note(f'phase {p["name"]}: start condition not met after {start.get("timeout_s", 3600)} s ({detail}): {how}',
+                self.note(f'phase {p["name"]}: start condition not met after {start["timeout_s"]} s ({detail}): {how}',
                           'start_timeout', phase=p['name'], step=p['x_index'], detail=detail, on_timeout=how)
                 if how == 'skip':
-                    self.skip_phase(p, rec, f'start condition not met after {start.get("timeout_s", 3600)} s')
+                    self.skip_phase(p, rec, f'start condition not met after {start["timeout_s"]} s')
                     return
                 if how == 'abort':
                     rec['aborted'] = True
@@ -1168,8 +1174,8 @@ class Driver:
                 self.run_until(self.now)
             if p.get('x_test_crash'):
                 raise RuntimeError('x_test_crash')
-        measure = p.get('measure', {})
-        sets = set(measure.get('sets', ['traffic']))
+        measure = part_of(p, 'measure')
+        sets = set(measure['sets'])
         if 'repeat' in p:
             sets |= self.sets_for(p['repeat'].get('until'))
         elif isinstance(p.get('end'), dict):
@@ -1200,7 +1206,7 @@ class Driver:
                 if own is not stacks.NotMine:
                     pre[j] = own
         # The load first, then the actions: a failure happens under the load
-        load = p.get('load', 'keep')
+        load = p.get('load', OMITTED['load'])
         if 'repeat' not in p and load != 'keep':
             self.apply_load(load, p['name'])
         for j, a in enumerate(p.get('actions') or []):
@@ -1208,16 +1214,16 @@ class Driver:
         if 'repeat' in p:
             self.run_iterations(p, rec, sets, load)
         else:
-            end = p.get('end', {'after_s': 60})
-            settle = measure.get('settle_s', 0)
+            end = part_of(p, 'end')
+            settle = measure['settle_s']
             if 'after_s' in end and 'is' not in end:
                 self.advance(t0 + end['after_s'])
                 rec['end'] = {'t_s': round(self.now, 6), 'met': True, 'detail': f'after {end["after_s"]} s'}
             else:
                 ctx = {'t_start': t0 + settle, 'phase': p['name']}
-                met, detail = self.wait(end, t0, end.get('max_s', 600), ctx)
+                met, detail = self.wait(end, t0, end['max_s'], ctx)
                 rec['end'] = {'t_s': round(self.now, 6), 'met': met, 'detail': detail, 'timeout': not met,
-                              'condition': end}
+                              'condition': p['end']}
             if self.needs_net(sets):
                 self.refresh(net=True, tree=True)
             snap1 = self._snap(f'{p["name"]}:end')
@@ -1282,14 +1288,14 @@ class Driver:
 
     def measure_window(self, p, i, sets, settle):
         """One measured window at the load in force: (metrics, t_start)."""
-        r = p['repeat']
+        r = part_of(p, 'repeat')
         self.advance(self.now + settle)
         if 'mesh' in sets or 'queues' in sets:
             self.refresh(net=True)
         snap0 = self._snap(f'{p["name"]}:{i}:start')
         ctr0 = self.counters() if 'medium' in sets else None
         t_a = self.now
-        w = self.window_for(r.get('window_s', 60), self.min_samples)
+        w = self.window_for(r['window_s'], self.min_samples)
         self.advance(t_a + w + self.drain)
         if 'mesh' in sets or 'queues' in sets:
             self.refresh(net=True, tree=True)
@@ -1303,10 +1309,8 @@ class Driver:
         row at the same rate. Going up until it holds; when the first rate
         already holds, going down until it does not. The capacity is the
         measured offered rate of the last step that did not hold."""
-        r = p['repeat']
-        until = r['until']
-        confirm = r.get('confirm', 2)
-        mul = r.get('mul', 1.5)
+        r = part_of(p, 'repeat')
+        until, confirm, mul = r['until'], r['confirm'], r['mul']
         spec = load if load not in ('keep', 'off', None) else (self.load or {}).get('spec', {})
         rec['iterations'] = []
         flow = None
@@ -1314,7 +1318,7 @@ class Driver:
         sat = last_ok = None
         rate = None
         i = 0
-        while i < r.get('max', 12):
+        while i < r['max']:
             if rate is None:
                 self.apply_load(spec, p['name'], iteration=i)
             else:
@@ -1323,7 +1327,7 @@ class Driver:
             held = 0
             its = []
             while True:
-                m, t_a = self.measure_window(p, i, sets, r.get('settle_s', 15) if not its else 0)
+                m, t_a = self.measure_window(p, i, sets, r['settle_s'] if not its else 0)
                 ok, detail = self.cond(until, t_a, {'metrics': m})
                 f = (m.get('flows') or {}).get(flow, {})
                 it = {'iteration': i, 'step_tag': self.step, 'rate_pps': self.load['rate_pps'],
@@ -1339,7 +1343,7 @@ class Driver:
                           'window', phase=p['name'], window=i - 1, rate_pps=self.load['rate_pps'],
                           offered_pps=f.get('offered_pps'), met=ok, detail=detail)
                 held = held + 1 if ok else 0
-                if not ok or held >= confirm or i >= r.get('max', 12):
+                if not ok or held >= confirm or i >= r['max']:
                     break
             step_ok = held >= confirm
             cur = self.load['rate_pps']

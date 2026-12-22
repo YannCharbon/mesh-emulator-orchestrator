@@ -34,7 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import runinfo  # noqa: E402
 import runlog  # noqa: E402
 import topology  # noqa: E402
-from scenario_schema import SERIES_COLUMNS, REPORT_WINDOW_S  # noqa: E402
+from scenario_schema import SERIES_COLUMNS, plot_of, report_of  # noqa: E402
 
 FORMAT = 'wssim-report 1'
 OUTCOMES = ['ok', 'noise', 'interference', 'captured', 'below_lock', 'busy', 'not_listening', 'tx_abort', 'left']
@@ -340,13 +340,13 @@ def build_series(d, run, routers, end_s, scen, window_s):
 def resolve_plots(plots, series):
     out = []
     cols = series['columns']
-    for pl in plots or []:
+    for pl in map(plot_of, plots or []):
         ys = pl['y'] if isinstance(pl['y'], list) else [pl['y']]
-        pts = pl.get('points', 'windows')
+        pts = pl['points']
         rows = series.get(pts) or []
         if pl.get('steps'):
             rows = [r for r in rows if r.get('step_name') in pl['steps']]
-        kind = pl.get('kind', 'line' if pts == 'windows' else 'scatter')
+        kind = pl['kind']
         ser = []
         for y in ys:
             p = [(r[pl['x']], r[y], r.get('label') or r.get('step_name')) for r in rows
@@ -379,7 +379,7 @@ def report(d, top=5, pdr_min=0.99, lat_factor=3.0, tail=20.0, window_s=None):
     routers = run.routers()
     rep = {'format': FORMAT, 'run_dir': os.path.abspath(d)}
     ls = load_settings(info.get('app_opts'))
-    rep['run'] = {'seed': int(info.get('seed', 1)), 'nodes': int(info.get('nodes', 0) or 0),
+    rep['run'] = {'seed': int(info.get('seed', 1)), 'nodes': int(info.get('nodes') or 0),
                   'routers': len(routers), 'virtual_s': end_s, 'vtime_end_s': float(info.get('vtime_end', 0) or 0),
                   'end_reason': srv.get('end_reason'), 'wall_s': srv.get('wall_s'), 'conf': info.get('conf'),
                   'medium_preset': 'legacy' if legacy_medium(info.get('sim_opts')) else srv.get('preset'),
@@ -547,7 +547,7 @@ def report(d, top=5, pdr_min=0.99, lat_factor=3.0, tail=20.0, window_s=None):
     except (OSError, ValueError):
         pass
     if window_s is None:
-        window_s = (doc.get('report') or {}).get('window_s', REPORT_WINDOW_S)
+        window_s = report_of(doc)['window_s']
     rep['series'] = None
     rep['plots'] = []
     if traffic is not None or scen or os.path.exists(os.path.join(d, 'power_snap.jsonl')):

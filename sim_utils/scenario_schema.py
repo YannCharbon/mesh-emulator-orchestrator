@@ -453,28 +453,39 @@ SEL_HOP1_WORST = {'select': 'hop', 'hop': 1, 'pick': 'largest_subtree'}
 ALL_SETS = ['traffic', 'queues', 'mesh', 'power', 'medium']
 
 
-def _probe_phase(name, p, rate_key='rate_pps'):
-    load = {'flows': p.get('flows', ['up']), 'payload_b': p.get('payload_b', 64), 'dist': 'exp'}
-    if rate_key in p:
-        load['rate_pps'] = p[rate_key]
+# The load of a probe without a rate: "per_router" in the probe's x-default
+PROBE_INTERVAL_S, PROBE_MAX_PPS = 30, 0.5
+
+
+# The expansions below read an entry with every default filled in (params_of).
+
+def _probe_phase(name, p):
+    load = {'flows': p['flows'], 'payload_b': p['payload_b'], 'dist': 'exp'}
+    if 'rate_pps' in p:
+        load['rate_pps'] = p['rate_pps']
     else:
-        load.update(interval_s=30, max_rate_pps=0.5)
-    return {'name': name, 'load': load, 'measure': {'sets': ALL_SETS, 'settle_s': p.get('settle_s', 30)},
-            'end': {'after_s': p.get('duration_s', 300) + p.get('settle_s', 30)}}
+        load.update(interval_s=PROBE_INTERVAL_S, max_rate_pps=PROBE_MAX_PPS)
+    return {'name': name, 'load': load, 'measure': {'sets': ALL_SETS, 'settle_s': p['settle_s']},
+            'end': {'after_s': p['duration_s'] + p['settle_s']}}
+
+
+def _own_probe(name, p):
+    """The light-load probe of a capacity search with the reference "self", of its probe_s and its load."""
+    return _probe_phase(name, params_of('probe', {'duration_s': p['probe_s'], 'flows': p['flows'],
+                                                  'payload_b': p['payload_b']}))
 
 
 def _expand_capacity(p, name, base, start_load):
-    metric = p.get('rtt_metric', 'rtt.p95_ms')
-    w = p.get('window_s', 60)
-    until = [{'is': 'metric', 'metric': metric, 'op': '>=',
-              'relative_to': {'phase': base, 'factor': p.get('rtt_factor', 2)}, 'window_s': w},
-             {'is': 'metric', 'metric': 'pdr', 'op': '<', 'value': p.get('min_pdr', 0.95), 'window_s': w}]
+    w = p['window_s']
+    until = [{'is': 'metric', 'metric': p['rtt_metric'], 'op': '>=',
+              'relative_to': {'phase': base, 'factor': p['rtt_factor']}, 'window_s': w},
+             {'is': 'metric', 'metric': 'pdr', 'op': '<', 'value': p['min_pdr'], 'window_s': w}]
     if 'max_rtt_ms' in p:
         until.append({'is': 'metric', 'metric': 'rtt.max_ms', 'op': '>=', 'value': p['max_rtt_ms'], 'window_s': w})
-    load = dict({'flows': p.get('flows', ['up']), 'payload_b': p.get('payload_b', 64), 'dist': 'exp'}, **start_load)
+    load = dict({'flows': p['flows'], 'payload_b': p['payload_b'], 'dist': 'exp'}, **start_load)
     return {'name': name, 'load': load, 'measure': {'sets': ALL_SETS},
-            'repeat': {'max': p.get('max_steps', 12), 'mul': p.get('mul', 1.5), 'window_s': w,
-                       'settle_s': p.get('settle_s', 15), 'confirm': p.get('confirm', 2),
+            'repeat': {'max': p['max_steps'], 'mul': p['mul'], 'window_s': w,
+                       'settle_s': p['settle_s'], 'confirm': p['confirm'],
                        'until': {'is': 'any', 'of': until}}}
 
 
@@ -482,19 +493,18 @@ def _capacity(p):
     """A capacity search. Its reference RTT: an earlier phase (baseline), or with baseline "self" a light-load
     probe of its own first (<name>_probe, of probe_s). Its first rate: start_rate_pps, a share (start_fraction) of
     the capacity an earlier capacity search found (start_from), or twice the baseline's offered rate."""
-    name = p.get('name', 'capacity')
+    name = p['name']
     out = []
-    base = p.get('baseline', 'probe')
+    base = p['baseline']
     if base == 'self':          # its own light-load probe: a baseline of the network as it is now
         base = name + '_probe'
-        out.append(_probe_phase(base, {'duration_s': p.get('probe_s', 300), 'settle_s': 30,
-                                       'flows': p.get('flows', ['up']), 'payload_b': p.get('payload_b', 64)}))
+        out.append(_own_probe(base, p))
     if 'start_from' in p:
-        start = {'rate_of': {'phase': p['start_from'], 'metric': 'capacity_pps', 'factor': p.get('start_fraction', 0.5)}}
+        start = {'rate_of': {'phase': p['start_from'], 'metric': 'capacity_pps', 'factor': p['start_fraction']}}
     elif 'start_rate_pps' in p:
         start = {'rate_pps': p['start_rate_pps']}
     else:
-        start = {'rate_of': {'phase': base, 'metric': 'offered_pps', 'factor': 2}}
+        start = {'rate_of': {'phase': base, 'metric': 'offered_pps', 'factor': START_TIMES_BASELINE}}
     out.append(_expand_capacity(p, name, base, start))
     return out
 
@@ -506,44 +516,49 @@ def _capacity_map(p):
 
 
 def _interference(p):
-    name = p.get('name', 'interference')
-    load = {'rate_of': {'phase': p.get('capacity_phase', 'capacity'), 'metric': 'capacity_pps',
-                        'factor': p.get('load_fraction', 0.8)}}
-    settle = p.get('settle_s', 30)
+    name, settle = p['name'], p['settle_s']
+    load = _capacity_share(p)
     out = []
-    if p.get('reference_s', 0) > 0:    # the same load without the interferer: a recovery's baseline
+    if p['reference_s'] > 0:    # the same load without the interferer: a recovery's baseline
         out.append({'name': name + '_reference', 'load': load, 'measure': {'sets': ALL_SETS, 'settle_s': settle},
                     'end': {'after_s': p['reference_s'] + settle}})
     out.append({'name': name,
-                'actions': [{'do': 'interferer_add', 'spec': p['spec'], 'name': p.get('interferer_name', 'jam')}],
+                'actions': [{'do': 'interferer_add', 'spec': p['spec'], 'name': p['interferer_name']}],
                 'load': load, 'measure': {'sets': ALL_SETS, 'settle_s': settle},
-                'end': {'after_s': p.get('duration_s', 300)}})
+                'end': {'after_s': p['duration_s']}})
     return out
+
+
+def _recovery(p):
+    return [{'name': p['name'],
+             'actions': [{'do': 'interferer_remove', 'name': p['interferer_name']}] if p['interferer_name'] else [],
+             'measure': {'sets': ALL_SETS},
+             'end': {'is': 'metric', 'metric': 'rtt.p95_ms', 'op': '<=', 'window_s': 60,
+                     'relative_to': {'phase': p['baseline'], 'factor': p['within']}, 'max_s': p['max_s']}}]
 
 
 def _capacity_check(p):
-    name = p.get('name', 'capacity_check')
+    name = p['name']
     out = []
-    base = p.get('baseline', 'self')
+    base = p['baseline']
     if base == 'self':          # its own light-load probe: a baseline of the network as it is now
         base = name + '_probe'
-        out.append(_probe_phase(base, {'duration_s': p.get('probe_s', 300), 'settle_s': 30,
-                                       'flows': p.get('flows', ['up']), 'payload_b': p.get('payload_b', 64)}))
-    start = {'rate_of': {'phase': p.get('capacity_phase', 'capacity'), 'metric': 'capacity_pps',
-                         'factor': p.get('start_fraction', 0.5)}}
-    out.append(_expand_capacity(dict(p, max_steps=p.get('max_steps', 8)), name, base, start))
+        out.append(_own_probe(base, p))
+    start = {'rate_of': {'phase': p['capacity_phase'], 'metric': 'capacity_pps', 'factor': p['start_fraction']}}
+    out.append(_expand_capacity(p, name, base, start))
     return out
 
 
+def _capacity_share(p):
+    return {'rate_of': {'phase': p['capacity_phase'], 'metric': 'capacity_pps', 'factor': p['load_fraction']}}
+
+
 def _outage_load(p):
-    if not p.get('capacity_phase', 'capacity'):
-        return {}
-    return {'load': {'rate_of': {'phase': p.get('capacity_phase', 'capacity'), 'metric': 'capacity_pps',
-                                 'factor': p.get('load_fraction', 0.5)}}}
+    return {'load': _capacity_share(p)} if p['capacity_phase'] else {}
 
 
 def _outage_name(p):
-    return p.get('name') or ('node_outage_on' if p.get('mode') == 'on' else 'node_outage')
+    return p.get('name') or params_of('node_outage', {k: v for k, v in p.items() if k != 'name'})['name']
 
 
 def _outage_back(name, nodes, max_s, sets=None):
@@ -557,17 +572,17 @@ def node_outage(p, sets=None, with_load=True):
     """sets: the measurements (default ALL_SETS); with_load False: no load
     (a stack's own version of the block, Stack.expand)."""
     name = _outage_name(p)
-    mode = p.get('mode', 'off')
-    max_s = p.get('max_s', 600)
+    p = params_of('node_outage', p)
+    mode, max_s = p['mode'], p['max_s']
     sets = sets or ALL_SETS
     load = _outage_load(p) if with_load else {}
     if mode == 'on':
         return [dict(_outage_back(name, p['of_step'], max_s, sets), **load)]
-    end = {'is': 'repaired', 'e2e': p.get('e2e', True), 'max_s': max_s}
+    end = {'is': 'repaired', 'e2e': p['e2e'], 'max_s': max_s}
     if mode == 'off_then_on' and p.get('off_s'):
-        end = {'is': 'all', 'of': [{'is': 'repaired', 'e2e': p.get('e2e', True)}, {'is': 'elapsed', 's': p['off_s']}],
+        end = {'is': 'all', 'of': [{'is': 'repaired', 'e2e': p['e2e']}, {'is': 'elapsed', 's': p['off_s']}],
                'max_s': max(max_s, p['off_s'])}
-    off = dict({'name': name, 'actions': [{'do': 'kill', 'nodes': p.get('nodes', SEL_HOP1_WORST), 'label': name}],
+    off = dict({'name': name, 'actions': [{'do': 'kill', 'nodes': p['nodes'], 'label': name}],
                 'measure': {'sets': sets}, 'end': end}, **load)
     if mode == 'off':
         return [off]
@@ -576,6 +591,21 @@ def node_outage(p, sets=None, with_load=True):
 
 _node_outage = node_outage    # its name before interface 1 declared it (docs/SCENARIOS.md §13.4)
 
+
+def _node_failure(p):
+    return [dict({'name': p['name'], 'actions': [{'do': 'kill', 'nodes': p['nodes'], 'label': p['label']}],
+                  'measure': {'sets': ALL_SETS},
+                  'end': {'is': 'repaired', 'e2e': p['e2e'], 'max_s': p['max_s']}}, **_outage_load(p))]
+
+
+def _node_restart(p):
+    sel = {'select': 'label', 'label': p['label']}
+    return [dict({'name': p['name'], 'actions': [{'do': 'restart', 'nodes': sel}], 'measure': {'sets': ALL_SETS},
+                  'end': {'is': 'formed', 'milestone': 'ready', 'fraction': 1, 'nodes': dict(sel), 'max_s': p['max_s']}},
+                 **_outage_load(p))]
+
+
+START_TIMES_BASELINE = 2    # a capacity search's first rate, over the baseline's
 
 P = {   # parameters shared by the blocks
     'flows': LOAD['properties']['flows'],
@@ -590,6 +620,8 @@ P = {   # parameters shared by the blocks
     'min_pdr': S('number', 'Minimum delivery ratio', 'Saturated when the delivery ratio falls below this', 'ratio', minimum=0,
                  maximum=1, default=0.95),
     'confirm': REPEAT['properties']['confirm'],
+    'rtt_metric': S('string', 'RTT statistic', 'The RTT statistic compared with the baseline',
+                    enum=['rtt.mean_ms', 'rtt.p50_ms', 'rtt.p95_ms'], default='rtt.p95_ms'),
 }
 
 # Each block: its parameters, its phases, and where its parameters land in
@@ -606,9 +638,9 @@ BLOCKS = {
             'timeout_s': S('number', 'Timeout', 'After this long, the scenario continues anyway and the timeout is reported', 's', minimum=0, default=3600),
         },
         'expand': lambda p: [{
-            'name': p.get('name', 'formed'),
-            'start': {'is': 'formed', 'fraction': p.get('fraction', 1), 'milestone': 'ready',
-                      'stable_s': p.get('stable_s', 60), 'timeout_s': p.get('timeout_s', 3600)},
+            'name': p['name'],
+            'start': {'is': 'formed', 'fraction': p['fraction'], 'milestone': 'ready',
+                      'stable_s': p['stable_s'], 'timeout_s': p['timeout_s']},
             'measure': {'sets': ['mesh']}, 'end': {'after_s': 0}}],
         'map': {},
     },
@@ -619,14 +651,14 @@ BLOCKS = {
         'params': {
             'rate_pps': S('number', 'Rate', 'Offered packets per second, whole network (default: one packet per '
                           'router every 30 s, at most 0.5 packets/s)', 'packets/s', exclusiveMinimum=0,
-                          **{'x-default': {'rule': 'per_router', 'interval_s': 30, 'max_pps': 0.5,
+                          **{'x-default': {'rule': 'per_router', 'interval_s': PROBE_INTERVAL_S, 'max_pps': PROBE_MAX_PPS,
                                            'text': 'one packet per router every 30 s, at most 0.5 packets/s'}}),
             'flows': P['flows'],
             'duration_s': S('number', 'Duration', 'Measured time', 's', minimum=1, default=300),
             'settle_s': S('number', 'Settling time', 'Time at the start that is not measured', 's', minimum=0, default=30),
             'payload_b': P['payload_b'],
         },
-        'expand': lambda p: [_probe_phase(p.get('name', 'probe'), p)],
+        'expand': lambda p: [_probe_phase(p['name'], p)],
         'map': {},
     },
     'capacity': {
@@ -647,15 +679,14 @@ BLOCKS = {
                                 'offered in the first window', 'ratio', exclusiveMinimum=0, default=0.5),
             'start_rate_pps': S('number', 'Initial rate', 'Offered load of the first window',
                                 'packets/s', exclusiveMinimum=0,
-                                **{'x-default': {'rule': 'times_baseline', 'factor': 2, 'field': 'baseline',
+                                **{'x-default': {'rule': 'times_baseline', 'factor': START_TIMES_BASELINE, 'field': 'baseline',
                                                  'text': 'twice the rate of the baseline phase'}}),
             'mul': P['mul'],
             'max_steps': S('integer', 'Windows', 'At most this many measurement windows', minimum=1, maximum=100, default=12),
             'window_s': P['window_s'],
             'settle_s': P['settle_s_cap'],
             'confirm': P['confirm'],
-            'rtt_metric': S('string', 'RTT statistic', 'The RTT statistic compared with the baseline',
-                            enum=['rtt.mean_ms', 'rtt.p50_ms', 'rtt.p95_ms'], default='rtt.p95_ms'),
+            'rtt_metric': P['rtt_metric'],
             'rtt_factor': P['rtt_factor'],
             'max_rtt_ms': S('number', 'Maximum RTT', 'Saturated when the maximum RTT reaches this', 'ms', minimum=1),
             'min_pdr': P['min_pdr'],
@@ -699,14 +730,7 @@ BLOCKS = {
                         minimum=1, default=1.2),
             'max_s': S('number', 'Time limit', 'Ends after this long at the latest', 's', minimum=1, default=600),
         },
-        'expand': lambda p: [{
-            'name': p.get('name', 'recovery'),
-            'actions': ([{'do': 'interferer_remove', 'name': p.get('interferer_name', 'all')}]
-                        if p.get('interferer_name', 'all') else []),
-            'measure': {'sets': ALL_SETS},
-            'end': {'is': 'metric', 'metric': 'rtt.p95_ms', 'op': '<=', 'window_s': 60,
-                    'relative_to': {'phase': p.get('baseline', 'probe'), 'factor': p.get('within', 1.2)},
-                    'max_s': p.get('max_s', 600)}}],
+        'expand': _recovery,
         'map': {'0/end/relative_to': 'baseline'},
     },
     'node_outage': {
@@ -766,14 +790,9 @@ BLOCKS = {
             'max_s': S('number', 'Time limit', 'Ends after this long at the latest', 's', minimum=1, default=600),
             'e2e': COND_PROPS['e2e'],
         },
-        'expand': lambda p: [dict({
-            'name': p.get('name', 'node_failure'),
-            'actions': [{'do': 'kill', 'nodes': p.get('nodes', SEL_HOP1_WORST), 'label': p.get('label', 'failed')}],
-            'measure': {'sets': ALL_SETS},
-            'end': {'is': 'repaired', 'e2e': p.get('e2e', True), 'max_s': p.get('max_s', 600)}},
-            **({'load': {'rate_of': {'phase': p.get('capacity_phase', 'capacity'), 'metric': 'capacity_pps',
-                                     'factor': p.get('load_fraction', 0.5)}}}
-               if p.get('capacity_phase', 'capacity') else {}))],
+        # docs/SCENARIOS.md §9; the schema gives the nodes in the description only, and for e2e the condition's default
+        'defaults': {'nodes': SEL_HOP1_WORST, 'e2e': True},
+        'expand': _node_failure,
         'map': {'0/actions/0/nodes': 'nodes', '0/load/rate_of': 'capacity_phase'},
     },
     'node_restart': {
@@ -790,15 +809,7 @@ BLOCKS = {
                                maximum=2, default=0.5),
             'max_s': S('number', 'Time limit', 'Ends after this long at the latest', 's', minimum=1, default=600),
         },
-        'expand': lambda p: [dict({
-            'name': p.get('name', 'node_restart'),
-            'actions': [{'do': 'restart', 'nodes': {'select': 'label', 'label': p.get('label', 'failed')}}],
-            'measure': {'sets': ALL_SETS},
-            'end': {'is': 'formed', 'milestone': 'ready', 'fraction': 1,
-                    'nodes': {'select': 'label', 'label': p.get('label', 'failed')}, 'max_s': p.get('max_s', 600)}},
-            **({'load': {'rate_of': {'phase': p.get('capacity_phase', 'capacity'), 'metric': 'capacity_pps',
-                                     'factor': p.get('load_fraction', 0.5)}}}
-               if p.get('capacity_phase', 'capacity') else {}))],
+        'expand': _node_restart,
         'map': {'0/actions/0/nodes': 'label', '0/end/nodes': 'label', '0/load/rate_of': 'capacity_phase'},
     },
     'capacity_check': {
@@ -824,10 +835,138 @@ BLOCKS = {
             'flows': P['flows'],
             'payload_b': P['payload_b'],
         },
+        'defaults': {'rtt_metric': P['rtt_metric']['default']},      # not a parameter of this older block
         'expand': _capacity_check,
         'map': {'-1/load/rate_of': 'capacity_phase', '-1/repeat/until/of/0/relative_to': 'baseline'},
     },
 }
+
+
+def name_default(use):
+    """The x-default of a block entry's name."""
+    return BLOCKS[use].get('name_default', {'value': use, 'text': 'the block\'s name'})
+
+
+# ---------------------------------------------------------------- defaults
+#
+# A default is declared once, in the schema of its field ("default", or "x-default" with a value or a rule), and read
+# through defaults_of: the expansions, the dry run, the driver and the report take a completed copy and read p['field'].
+# What a file wrote stays as written in the plan and in the result. The defaults that no field's schema can state (of a
+# field the schema requires, or of a whole part of a phase) are the tables OMITTED and UNDECLARED.
+
+# What a hand-written phase does without the field
+OMITTED = {'start': {'is': 'immediately'}, 'actions': [], 'load': 'keep', 'measure': {}, 'end': {'after_s': 60}}
+UNDECLARED = {
+    'selector': {'select': 'all', 'hop': 1},        # hop: the border router's children
+    'condition': {'is': 'immediately'},
+    'load': {'nodes': {'select': 'all'}},
+    'rate_of': {'metric': 'capacity_pps'},          # a load relative to an earlier phase: to its capacity
+}
+
+
+def _given_default(x):
+    """(whether field schema x declares a default that does not depend on other fields, that default)"""
+    xd = x.get('x-default') or {}
+    return ('default' in x or 'value' in xd), x.get('default', xd.get('value'))
+
+
+def _ruled_default(xd, entry, settings):
+    """(whether the rule of an x-default gives a value for this entry, that value)"""
+    rule = xd.get('rule')
+    if rule in ('by_field', 'by_kind'):
+        field, by = entry.get(xd['field'] if rule == 'by_field' else 'is'), xd['map']
+        if isinstance(field, str) and field in by:
+            return True, by[field]
+        # an unknown value is an error of its own: the first
+        return rule == 'by_field', next(iter(by.values()))
+    if rule == 'if_field':
+        return True, xd['then'] if xd['field'] in entry else xd['else']
+    if rule == 'setting' and settings is not None:
+        return True, settings[xd['setting']]
+    if rule == 'worse_than' and 'metric' in entry:
+        return True, default_op(entry['metric'])
+    return False, None
+
+
+def defaults_of(props, entry, settings=None, also=None, skip=()):
+    """A copy of entry with the default of each field of props (field schemas) that it leaves out. settings: the
+    scenario's, for a field whose default is one of them; also: defaults that props does not state, which win; skip: fields
+    left as they are."""
+    out = {}
+    also = also or {}
+    for k, x in props.items():
+        if k not in entry and k not in skip and k not in also:
+            has, v = _given_default(x)
+            if has:
+                out[k] = copy.deepcopy(v)
+    out.update({k: copy.deepcopy(v) for k, v in also.items() if k not in entry})
+    out.update(entry)
+    for k, x in props.items():
+        if k not in out and k not in skip and 'x-default' in x:
+            has, v = _ruled_default(x['x-default'], out, settings)
+            if has:
+                out[k] = v
+    return out
+
+
+def params_of(use, p):
+    """A block entry with every default filled in, its name included."""
+    b = BLOCKS[use]
+    return defaults_of(dict(b['params'], name={'x-default': name_default(use)}), p, also=b.get('defaults'))
+
+
+def selector_of(sel):
+    return defaults_of(SELECTOR['properties'], sel, also=UNDECLARED['selector'])
+
+
+def condition_of(c, settings=None, sch=None):
+    """A condition (sch: START or END, for the fields a phase's start or end adds to it). The flow is left out: "up, else
+    the first flow running" is known during the run only (scenario.Driver.flow_of)."""
+    also = {} if 'after_s' in c else UNDECLARED['condition']
+    return defaults_of((sch or CONDITION)['properties'], c, settings, also, skip=('flow',))
+
+
+def relative_of(rel, also=None):
+    """A reference to an earlier phase. Without a metric: the condition's, or of a load's (rate_of) the capacity."""
+    return defaults_of(REL['properties'], rel, also=also)
+
+
+def rate_of(load):
+    return relative_of(load['rate_of'], UNDECLARED['rate_of'])
+
+
+def load_of(load):
+    return defaults_of(LOAD['properties'], load, also=UNDECLARED['load'])
+
+
+def part_of(p, field):
+    """The start, measure, end or repeat of a phase, complete; what the phase does without the field when it has none."""
+    given = p.get(field)
+    if not isinstance(given, dict):
+        given = OMITTED[field]
+    sch = {'start': START, 'measure': MEASURE, 'end': END, 'repeat': REPEAT}[field]
+    return condition_of(given, sch=sch) if field in ('start', 'end') else defaults_of(sch['properties'], given)
+
+
+def settings_of(doc, st):
+    """Every setting of a scenario of stack st (a registered Stack), complete."""
+    return defaults_of(SETTINGS['properties'], doc.get('settings', {}), also=st.defaults)
+
+
+def report_of(doc):
+    return defaults_of(REPORT['properties'], doc.get('report') or {})
+
+
+def plot_of(plot):
+    return defaults_of(PLOT['properties'], plot)
+
+
+def _reading_defaults(use, f):
+    return lambda p: f(params_of(use, p))
+
+
+for _use, _b in BLOCKS.items():
+    _b['expand'] = _reading_defaults(_use, _b['expand'])
 
 
 # ------------------------------------------------------------------ stacks
@@ -1191,19 +1330,12 @@ def _plain(x):
     return out
 
 
-def _given_default(x):
-    """(whether field schema x declares a default that does not depend on other fields, that default)"""
-    xd = x.get('x-default') or {}
-    return ('default' in x or 'value' in xd), x.get('default', xd.get('value'))
-
-
 def phase_defaults(st):
     """The defaults of a hand-written phase of stack st (a registered Stack), as data. omitted: what a phase
     without the field does. fields: the values of the fields left out of a start condition, a load, ... that is
     given (interval_s: without a rate)."""
     fields = st.vocab['phase_fields']
-    omitted = {'start': {'is': 'immediately'}, 'actions': [], 'load': 'keep', 'measure': {}, 'end': {'after_s': 60}}
-    out = {'omitted': {k: v for k, v in omitted.items() if k in fields}, 'fields': {}}
+    out = {'omitted': {k: copy.deepcopy(v) for k, v in OMITTED.items() if k in fields}, 'fields': {}}
     for name, sch in (('start', START), ('load', LOAD), ('measure', MEASURE), ('end', END), ('repeat', REPEAT)):
         if name not in fields:
             continue
@@ -1220,15 +1352,8 @@ def phase_defaults(st):
 
 def effective_settings(doc, st):
     """The scenario's settings with the defaults of stack st (a registered Stack) filled in."""
-    out = {}
-    for k in st.vocab['settings']:
-        has, v = _given_default(SETTINGS['properties'][k])
-        if k in st.defaults:
-            has, v = True, st.defaults[k]
-        if has:
-            out[k] = v
-    out.update(doc.get('settings', {}))
-    return out
+    every = settings_of(dict(doc, settings={}), st)
+    return dict({k: every[k] for k in st.vocab['settings'] if k in every}, **doc.get('settings', {}))
 
 
 def catalog(stack=None):
@@ -1264,7 +1389,7 @@ def catalog(stack=None):
             blocks[name] = {'title': b['title'], 'description': text(('block', name), b['doc']),
                             'parameters': params, 'required': b.get('required', []),
                             'hidden': bool(b.get('legacy')), 'legacy': b.get('legacy'),
-                            'name_default': b.get('name_default', {'value': name, 'text': 'the block\'s name'})}
+                            'name_default': name_default(name)}
             if name == 'node_outage':
                 blocks[name]['conditional_required'] = {'mode=on': ['of_step']}
         c['blocks'] = blocks
@@ -1326,8 +1451,7 @@ def block_schema():
     alts = []
     for name, b in BLOCKS.items():
         props = {'use': S('string', 'Block', b['doc'], enum=[name]),
-                 'name': S('string', 'Name', 'Unique name of the step, used by later steps', **{'x-default': b.get('name_default',
-                                                              {'value': name, 'text': 'the block\'s name'})})}
+                 'name': S('string', 'Name', 'Unique name of the step, used by later steps', **{'x-default': name_default(name)})}
         props.update(b['params'])
         kw = {}
         if b.get('legacy'):
@@ -1537,8 +1661,10 @@ def stack_of(doc):
 
 
 def expand_block(use, p, stack=stacks.DEFAULT):
-    """The phases of a block entry, for the stack (its own version of a shared block: Stack.expand)."""
+    """The phases of a block entry, for the stack (its own version of a shared block: Stack.expand). Every
+    expansion gets the entry with its defaults filled in."""
     st = stacks.get(stack)
+    p = params_of(use, p)
     out = st.expand(use, p) if st is not None else None
     return BLOCKS[use]['expand'](p) if out is None else out
 
@@ -1718,7 +1844,7 @@ def _semantic(doc, errs):
         if s.get('select') == 'step' and not in_outage and s.get('step') not in off_steps:
             errs.append({'path': path + '/step', 'message': f'"{s.get("step")}" is not an earlier step that '
                                                             'switched nodes off'})
-        if 'rank_by' in s and s.get('pick', 'top') not in RANKED_PICKS:
+        if 'rank_by' in s and selector_of(s)['pick'] not in RANKED_PICKS:
             errs.append({'path': path + '/pick', 'message': 'A ranking goes with picking the highest (a number or a '
                                                             'share) or those at or above a threshold'})
 
@@ -1781,7 +1907,7 @@ def _step_checks(doc, errs):
             continue
         name = step_name(p) if p.get('use') in BLOCKS else p.get('name')
         if p.get('use') == 'node_outage':
-            mode = p.get('mode', 'off')
+            mode = params_of('node_outage', p)['mode']
             if mode == 'on':
                 if 'nodes' in p:
                     errs.append({'path': f'/phases/{i}/nodes', 'message': 'Switching back on takes the nodes of the '
@@ -1916,8 +2042,9 @@ def sel_words(sel):
     """A node selection in plain words."""
     if not isinstance(sel, dict):
         return 'the nodes'
-    k = sel.get('select', 'all')
-    hop = sel.get('hop', 1) if k in ('hop', 'br_children') else None
+    sel = selector_of(sel)
+    k = sel['select']
+    hop = sel['hop'] if k in ('hop', 'br_children') else None
     adj = f'hop-{hop} ' if hop else ''
     among = {'id': f'node {sel.get("id")}', 'ids': f'nodes {", ".join(str(x) for x in sel.get("ids") or [])}',
              'all': 'the routers', 'hop': f'the hop-{hop} routers', 'br_children': 'the hop-1 routers',
@@ -1925,17 +2052,15 @@ def sel_words(sel):
              'storey': f'the routers on storey {sel.get("storey")}', 'area': 'the routers in the given area',
              'step': f'the nodes switched off in step "{sel.get("step")}"',
              'label': f'the nodes labelled "{sel.get("label")}"', 'deepest': 'the deepest routers'}.get(k, 'the nodes')
-    pick = sel.get('pick', 'top' if 'rank_by' in sel else 'all')
-    n = sel.get('count', 1)
+    pick, n = sel['pick'], sel['count']
     if k == 'deepest' and pick in ('first', 'random'):
-        n = sel.get('count', 1)
         return ('the deepest router' if n == 1 else f'the {n} deepest routers') + \
             (', drawn at random among equals' if pick == 'random' else '')
     if pick == 'all':
         return 'every router' if k == 'all' else among
     rb = RANK_ALIASES.get(sel.get('rank_by'), sel.get('rank_by'))
     unit, title = RANK_METRICS.get(rb, ('', rb or ''))[:2]
-    w = f' over the last {sel.get("rank_window_s", 60):g} s' if rb not in (None, 'subtree', 'children') else ''
+    w = f' over the last {sel["rank_window_s"]:g} s' if rb not in (None, 'subtree', 'children') else ''
     rest = '' if k in ('all', 'hop', 'br_children') else f' among {among}'
     if pick == 'top':
         return (f'the {adj}router with the highest {title}{w}' if n == 1 else
@@ -1968,7 +2093,8 @@ def cond_words(c, start=True):
         return 'right after the previous step' if start else 'after 60 s'
     if 'after_s' in c and 'is' not in c:
         return f'after {c["after_s"]:g} s'
-    k = c.get('is', 'immediately')
+    c = condition_of(c)
+    k = c['is']
     if k == 'immediately':
         return 'right after the previous step' if start else 'at once'
     if k == 'time':
@@ -1978,11 +2104,11 @@ def cond_words(c, start=True):
     if k == 'formed':
         if c.get('nodes'):
             who, verb = sel_words(c['nodes']), 'are'
-        elif c.get('fraction', 1) >= 1:
+        elif c['fraction'] >= 1:
             who, verb = 'every router', 'is'
         else:
-            who, verb = f'{100 * c.get("fraction", 1):g} % of the routers', 'are'
-        state = 'joined' if c.get('milestone', 'ready') == 'operational' else 'ready'
+            who, verb = f'{100 * c["fraction"]:g} % of the routers', 'are'
+        state = 'joined' if c['milestone'] == 'operational' else 'ready'
         txt = f'when {who} {verb} {state} and in the border router\'s routing table'
         if c.get('stable_s'):
             txt += f', with no parent change for {c["stable_s"]:g} s'
@@ -2001,15 +2127,15 @@ def cond_words(c, start=True):
         title = METRIC_TITLES.get(m, m)
         if c.get('over') == 'worst_node':
             title += ' of the worst router'
-        op = c.get('op') or default_op(m)
+        op = c['op']
         if 'relative_to' in c:
-            r = c['relative_to']
+            r = relative_of(c['relative_to'])
             rm = r.get('metric', m)
             ref = 'that' if rm == m else METRIC_TITLES.get(rm, rm).replace('the ', '', 1)
-            thr = f'{_times(r.get("factor", 1))} {ref} of step "{r.get("phase")}"'
+            thr = f'{_times(r["factor"])} {ref} of step "{r.get("phase")}"'
         else:
             thr = fmt_value(c.get('value'), unit)
-        return f'when {title} over the last {c.get("window_s", 60):g} s {_OPS.get(op, op)} {thr}'
+        return f'when {title} over the last {c["window_s"]:g} s {_OPS.get(op, op)} {thr}'
     if k in ('all', 'any'):
         parts = [cond_words(x, start) for x in c.get('of', [])]
         parts = [x[5:] if x.startswith('when ') else x for x in parts]
@@ -2056,10 +2182,10 @@ def phase_title(p):
     load = p.get('load')
     txt = '; '.join(acts)
     if isinstance(load, dict) and 'rate_of' in load:
-        r = load['rate_of']
-        rm = r.get('metric', 'capacity_pps')
+        r = rate_of(load)
+        rm = r['metric']
         what = 'capacity' if rm == 'capacity_pps' else METRIC_TITLES.get(rm, rm).replace('the ', '', 1)
-        txt += (', ' if txt else '') + f'at {100 * r.get("factor", 1):g} % of the {what} measured in step ' \
+        txt += (', ' if txt else '') + f'at {100 * r["factor"]:g} % of the {what} measured in step ' \
                                        f'"{r.get("phase")}"'
     elif load == 'off':
         txt += (', ' if txt else '') + 'load off'
@@ -2074,7 +2200,7 @@ def step_title(p):
         return None
     if p.get('use') == 'node_outage':
         return {'off_then_on': 'Switch nodes off, then back on', 'on': 'Switch nodes back on'}.get(
-            p.get('mode', 'off'), 'Switch nodes off')
+            params_of('node_outage', p)['mode'], 'Switch nodes off')
     if p.get('use') in BLOCKS:
         return BLOCKS[p['use']]['title']
     return p.get('name')
@@ -2088,29 +2214,28 @@ def dry(doc):
     (docs/SCENARIOS.md §10): per phase its step, title, start and end in plain
     words, its cap and its latest end; per step its phases; the total; the stack, and
     the settings and the defaults of hand-written phases in force."""
-    st = doc.get('settings', {})
     total, rows, steps = 0.0, [], []
     stack = stacks.get(stack_of(doc))
+    drain = settings_of(doc, stack)['drain_s']
     words = stack.words
     for k, p in enumerate(expand(doc)):
-        start = p.get('start')
+        start = part_of(p, 'start')
         wait = 0.0
-        if isinstance(start, dict) and start.get('is') not in (None, 'immediately'):
-            wait = start.get('timeout_s', 3600)
-            if start.get('is') == 'elapsed':
-                wait = min(wait, start.get('s', 0))
+        if start['is'] != 'immediately':
+            wait = start['timeout_s']
+            if start['is'] == 'elapsed':
+                wait = min(wait, start['s'])
         if 'repeat' in p:
-            r = p['repeat']
+            r = part_of(p, 'repeat')
             # a window can grow to 4 x window_s for its samples
-            body = r.get('max', 12) * (r.get('settle_s', 15) + 4 * r.get('window_s', 60) + st.get('drain_s', 10))
-            n = r.get('confirm', 2)
+            body = r['max'] * (r['settle_s'] + 4 * r['window_s'] + drain)
+            n = r['confirm']
             in_row = {1: 'in one window', 2: 'two windows in a row', 3: 'three windows in a row'}.get(
                 n, f'{n} windows in a row')
-            end_words = f'when {cond_words(r.get("until"), False)[5:]}, {in_row}, or after {r.get("max", 12)} windows'
-
+            end_words = f'when {cond_words(r.get("until"), False)[5:]}, {in_row}, or after {r["max"]} windows'
         else:
-            e = p.get('end', {'after_s': 60})
-            body = e['after_s'] if 'after_s' in e else e.get('max_s', 600)
+            e = part_of(p, 'end')
+            body = e['after_s'] if 'after_s' in e else e['max_s']
             end_words = cond_words(e, False) + ('' if 'after_s' in e else f', or after {body:g} s at most')
             own = stack.end_words(p, body)
             if own is not None:
@@ -2118,7 +2243,7 @@ def dry(doc):
         total += wait + body
         rows.append({'index': k, 'name': p['name'], 'title': words(phase_title(p)), 'step': p['x_index'],
                      'step_name': p.get('x_step_name'), 'block': p.get('x_block'), 'part': p.get('x_part', 0),
-                     'parts': p.get('x_parts', 1), 'start': words(cond_words(start, True)), 'end': words(end_words),
+                     'parts': p.get('x_parts', 1), 'start': words(cond_words(p.get('start'), True)), 'end': words(end_words),
                      'wait_max_s': wait, 'run_max_s': body, 'cap_s': wait + body, 't_max_s': total,
                      'entry': p['x_index'], 'phase': {q: v for q, v in p.items() if not q.startswith('x_')}})
         if not steps or steps[-1]['step'] != p['x_index']:
@@ -2129,6 +2254,6 @@ def dry(doc):
         steps[-1]['t_max_s'] = total
     stack.step_titles(steps, rows, doc)
     return {'ok': True, 'format': PLAN_FORMAT, 'stack': stack.id, 'settings': effective_settings(doc, stack),
-            'report': dict({k: x['default'] for k, x in REPORT['properties'].items()}, **(doc.get('report') or {})),
+            'report': report_of(doc),
             'plots': doc.get('plots') or [], 'phase_defaults': phase_defaults(stack), 'steps': steps, 'phases': rows, 'virtual_s_max': total,
             'run_s': int(math.ceil(total + DRY_MARGIN_S))}

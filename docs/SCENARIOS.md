@@ -329,6 +329,8 @@ The meaning also covers the steps: `select: "step"` naming an earlier step that 
 
 `steps[]` follow the file's entries: `step` (index into `phases` of the file), `name`, `use` (the block, null for a hand-written phase), `title` (the block's title, else the name), `phases` (indices into the expanded `phases`), `cap_s`, `t_max_s`. `phases[]`: `index`, `name`, `title` (what it does, in plain words), `step`, `step_name`, `block`, `part`/`parts` (its rank in the block), `start` and `end` (plain words), `wait_max_s` (longest wait for its start: the timeout), `run_max_s` (its fixed duration or cap; for a capacity search, every window at its longest), `cap_s` (both), `t_max_s` (the latest virtual time it can end), `entry` (= `step`, kept for older readers), `phase` (the expanded phase). `virtual_s_max` is the upper bound of the virtual duration (every wait and cap at its maximum; a `formed` start counts its whole timeout) and `run_s` = `virtual_s_max` + 60 s rounded up: `run.sh` uses it as the run's end when `<seconds>` is not given (or `auto`); the driver ends the run when the scenario ends.
 
+A default is declared once, in the schema of its field (`default`, or `x-default` with a value or a rule), and read through `scenario_schema.defaults_of`: the blocks' expansions, the dry run, the driver and the report take a completed copy of what the file wrote. The few that no field's schema can state (what a phase does without a whole part, a field that the schema requires) are in two tables beside it (`OMITTED`, `UNDECLARED`). `test_report.py` refuses a default written anywhere else.
+
 ## 11. Demonstrations
 
 Seed 1 (and seed 3 for one check), `POWER=examples/power/efr32fg25-soc.ini` (radio always listening, about 8–10 mA per router), `COMPACT=1`, default medium preset (`calibrated`). Networks: `dag_simple` (15 nodes, depths 1–4) and a 150-node building on three floors, 10 m apart, links from the positions (`radio_if/scale/gen_building.py --nodes 150 --floors 3 --spacing 10`, `--positions`, `--prop-tx-dbm=20`; depths 1–3, 34 routers at hop 1). Wall time with the four runs at once on the 24-core PC: 9 s (`capacity_interference.json`) and 11 s (`node_failure.json`) on `dag_simple`, 2.6 and 3.6 min on the building; 214 s for the whole set. The `dag_simple` seed-3 column was not rerun after the last template change (restart phase).
@@ -442,7 +444,7 @@ Field schemas are those of `--schema` (`type`, `title`, `description`, `x-unit`,
 | `why(name, kind)` | why the stack lacks an item (None: the generic reason) |
 | `text(key, default)`, `title(key, default)` | its words in the catalog |
 | `words(text)`, `end_words(p, body)`, `step_titles(steps, rows, doc)` | its words in the dry run |
-| `expand(use, p)` | its own expansion of a shared block (None: the block's) |
+| `expand(use, p)` | its own expansion of a shared block (None: the block's); `p` is the entry with the declared default of every parameter it leaves out, as for the `expand` of a block of its fragment |
 | `checks(doc, errs, topology)` | extra checks of a file of the stack |
 | `action_check(a, path, errs)`, `phase_check(p, path, errs)` | checks of the fields and actions it added, in a file of any stack |
 | `summary(ph, m, row)` | its figures in a phase's row of the result's summary |
@@ -461,7 +463,7 @@ Field schemas are those of `--schema` (`type`, `title`, `description`, `x-unit`,
 | `node_off(n)`, `node_on(n)`, `restart_cmdline(n, cmdline)` | a node switched off, started again; the command line of a fresh instance |
 | `window_metrics(..., step)`, `metric_value(m, name, top, sub)`, `net_sets`, `cond_sets(c)` | the metrics of a window (the core's sets come from `d.base_metrics`), the value of its own metrics, the sets that need fresh lines |
 | `core_metrics(m, t_from, t_to, t_eval, sets)` | the core's traffic, queue and mesh metrics that `d.base_metrics` adds to a window's metrics `m` (default: as Wi-SUN measures them, `stacks/wisun.py`) |
-| `condition(kind, c, ref_t, ctx)`, `cond_formed(c, ctx)`, `cond_event(c, ref_t, ctx)`, `repaired_detail(d, ok, n, c)` | its own conditions; the shared ones |
+| `condition(kind, c, ref_t, ctx)`, `cond_formed(c, ctx)`, `cond_event(c, ref_t, ctx)`, `repaired_detail(d, ok, n, c)` | its own conditions; the shared ones; `c` has the declared default of every field it leaves out (`flow` excepted: up, else the first one running) |
 | `track(refreshed)`, `finalize(d, at_end)` | the poll of the open disruptions; the close of one |
 | `late_start_not_met` | a start condition that timed out leaves its step `not_met` (Wi-SUN: `completed`) |
 | `phase_end(p, rec)`, `result(record)` | its additions to a phase's record and to the result |

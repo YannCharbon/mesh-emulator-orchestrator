@@ -10,6 +10,7 @@ the routers. Standard library only.
 """
 import runlog
 import stacks
+from scenario_schema import load_of
 
 
 class WisunAdapter(stacks.Adapter):
@@ -55,7 +56,7 @@ class WisunAdapter(stacks.Adapter):
 
     def cond_formed(self, c, ctx):
         d = self.d
-        ms = c.get('milestone', 'ready')
+        ms = c['milestone']
         if c.get('nodes'):
             nodes = d.select(c['nodes'])[0]
         else:
@@ -65,9 +66,9 @@ class WisunAdapter(stacks.Adapter):
         t_tree, tree = d.run.br_tree(d.now)
         done = [n for n in nodes if n in d.run.nodes and ms in d.run.nodes[n].ms and n in tree]
         frac = len(done) / len(nodes) if nodes else 0
-        ok = frac >= c.get('fraction', 1) - 1e-9
+        ok = frac >= c['fraction'] - 1e-9
         detail = f'{len(done)}/{len(nodes)} routers {ms} and in the border router\'s table'
-        stable = c.get('stable_s', 0)
+        stable = c['stable_s']
         if ok and stable:
             par = d.run.parents(d.now)
             hist = ctx.setdefault('parents_hist', [])
@@ -94,7 +95,7 @@ class WisunAdapter(stacks.Adapter):
             if not node:
                 continue
             if ev == 'joined':
-                if any(t >= ref_t for inst, k, t in node.ms_history if k == c.get('milestone', 'operational')):
+                if any(t >= ref_t for inst, k, t in node.ms_history if k == c['milestone']):
                     hit.append(n)
             elif ev == 'restarted':
                 if any(t >= ref_t - 1e-9 for t in d.restart_times.get(n, [])):
@@ -128,7 +129,7 @@ class WisunAdapter(stacks.Adapter):
         dep = runlog.depths(par)
         t_tree, tree = dr.run.br_tree(dr.now)
         members = set((dr.load or {}).get('member_ids', []))
-        echoed = dr.load and 'up' in dr.load['flows'] and dr.load.get('spec', {}).get('echo', True)
+        echoed = dr.load and 'up' in dr.load['flows'] and load_of(dr.load.get('spec', {}))['echo']
         for d in dr.open_disruptions():
             bad = set(d['down'])
             routed = e2e = 0
