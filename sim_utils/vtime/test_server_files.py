@@ -8,6 +8,8 @@
   server accepts connections, so that a program may connect as soon as the path
   exists. strace holds the server for 300 ms before each listen(); without
   strace these checks are reported as skipped.
+- The two tables in /dev/shm go when the server exits, an error found after
+  their creation included, but never those of another server that runs.
 
 Every path is in a temporary directory of the test's own. Exit status 0 when
 every check passes.
@@ -35,11 +37,15 @@ def ok(cond, what, detail=""):
     failures += not cond
 
 
+servers = []
+
+
 def start(sock, *args, delayed=False, **kw):
     cmd = [BIN, *args, sock]
     if delayed:
         cmd = ["strace", "-f", "-qq", "-o", "/dev/null", "-e", "trace=listen", "-e", "inject=listen:delay_enter=300000"] + cmd
-    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **kw)
+    servers.append(subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **kw))
+    return servers[-1]
 
 
 def wait_path(path, p, timeout=20):
@@ -53,6 +59,8 @@ def wait_path(path, p, timeout=20):
 
 def stop(p):
     """SIGTERM to the server (a child of strace, if any): its output."""
+    if p.stdout.closed:
+        return ""
     if p.poll() is None:
         kids = open(f"/proc/{p.pid}/task/{p.pid}/children").read().split() if p.args[0] == "strace" else []
         for pid in kids or [p.pid]:
@@ -144,10 +152,62 @@ def test_paths():
     ok([f for f in os.listdir(TMP) if f != "c.sock"] == [], "a refused path leaves nothing", os.listdir(TMP))
 
 
+def tables(sock):
+    cca = shm_path(sock)
+    return [f for f in (cca, cca.replace("wssimcca", "wssimnodesinfos")) if os.path.exists(f)]
+
+
+def test_shared_memory():
+    sock = f"{TMP}/d.sock"
+    bad = f"{TMP}/bad.ini"
+    with open(bad, "w") as f:
+        f.write("[radio]\nno_such_key = 1\n")
+    p = start(sock)
+    ok(wait_path(sock, p) and len(tables(sock)) == 2, "a running server has its two tables", tables(sock))
+    inodes = [os.stat(f).st_ino for f in tables(sock)]
+    second = start(sock)
+    out = second.communicate(timeout=20)[0]
+    ok(second.returncode == 1 and "another server uses this socket path" in out, "a second server is refused", out)
+    ok([os.stat(f).st_ino for f in tables(sock)] == inodes and connect(sock, socket.SOCK_SEQPACKET) is None,
+       "the refused server leaves the first one's tables and socket", tables(sock))
+    stop(p)
+    ok(p.returncode == 0 and not tables(sock), "SIGTERM: none left", tables(sock))
+    for what, args, path in (
+            ("a socket path that cannot be bound", [], f"{TMP}/none/s.sock"),
+            ("no socket for the driver", ["--vtime=1", f"--vtime-control={TMP}/none/c"], sock)):
+        p = start(path, *args)
+        out = p.communicate(timeout=20)[0]
+        ok(p.returncode == 1 and not tables(path), f"{what}: none left", (p.returncode, tables(path), out[-200:]))
+    for what, option, text in (("a power profile refused", f"--power={bad}", "unknown key"),
+                               ("a file that cannot be written", f"--vtime-frames={TMP}/none/frames", "none/frames")):
+        if os.path.exists(sock):
+            os.unlink(sock)         # an error exit leaves the socket's path
+        p = start(sock, "--vtime=1", option)        # found once the node is connected
+        wait_path(sock, p)
+        Driver(sock, {0: Behaviour(0)}).connect()
+        out = p.communicate(timeout=20)[0]
+        ok(p.returncode == 1 and text in out and not tables(sock), f"{what}: none left",
+           (p.returncode, tables(sock), out[-200:]))
+    if os.path.exists(sock):
+        os.unlink(sock)
+    # Killed: the tables stay, and the next server takes them and removes them
+    p = start(sock)
+    wait_path(sock, p)
+    p.kill()
+    p.wait()
+    left = len(tables(sock))
+    p = start(sock, "--vtime=1", f"--vtime-control={TMP}/none/c")
+    p.communicate(timeout=20)
+    ok(left == 2 and not tables(sock), "tables left by a killed server are removed by the next", (left, tables(sock)))
+
+
 try:
     test_accepting()
     test_paths()
+    test_shared_memory()
 finally:
+    for srv in servers:         # after an exception: none stays
+        stop(srv)
     shutil.rmtree(TMP)
 print(f"test_server_files: {'all checks passed' if not failures else f'{failures} failed'}")
 sys.exit(1 if failures else 0)

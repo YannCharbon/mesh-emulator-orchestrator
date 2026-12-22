@@ -11,6 +11,7 @@
 #include "common/utils.h"
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <signal.h>
 #include <errno.h>
 #include <sys/file.h>
@@ -3069,6 +3070,33 @@ out:
     return status;
 }
 
+// The tables this server created, removed when it exits, on an error too
+static struct {
+    char name[192];
+    int fd;                     // holds the lock (shm_create())
+} shm_owned[2];
+static int shm_owned_n;
+static pid_t shm_owner;         // the server process (not a child of it)
+
+static void shm_remove(void)
+{
+    struct stat mine, now;
+    int fd;
+
+    if (getpid() != shm_owner)
+        return;
+    while (shm_owned_n > 0) {
+        shm_owned_n--;
+        // The name may be another server's by now: then it stays
+        fd = shm_open(shm_owned[shm_owned_n].name, O_RDONLY, 0);
+        if (fd < 0)
+            continue;
+        if (!fstat(fd, &now) && !fstat(shm_owned[shm_owned_n].fd, &mine) && now.st_ino == mine.st_ino)
+            shm_unlink(shm_owned[shm_owned_n].name);
+        close(fd);
+    }
+}
+
 // Shared memory: create (zero-filled) and map one object, after unlinking any
 // leftover so that a new run never sees the tables of the previous one.
 static void *shm_create(const char *name, size_t size, int *fd)
@@ -3083,6 +3111,13 @@ static void *shm_create(const char *name, size_t size, int *fd)
     FATAL_ON(*fd < 0, 1, "shm_open %s: %m", name);
     FATAL_ON(flock(*fd, LOCK_EX | LOCK_NB) < 0 && errno == EWOULDBLOCK, 1,
              "%s: another server uses this socket path; give each run its own", name);
+    BUG_ON(shm_owned_n >= (int)ARRAY_SIZE(shm_owned));
+    if (!shm_owned_n) {
+        shm_owner = getpid();
+        atexit(shm_remove);
+    }
+    snprintf(shm_owned[shm_owned_n].name, sizeof(shm_owned[0].name), "%s", name);
+    shm_owned[shm_owned_n++].fd = *fd;
     FATAL_ON(ftruncate(*fd, 0) < 0 || ftruncate(*fd, size) < 0, 1, "ftruncate %s: %m", name);
     ptr = mmap(0, size, PROT_READ | PROT_WRITE, MAP_SHARED, *fd, 0);
     FATAL_ON(ptr == MAP_FAILED, 1, "mmap %s: %m", name);
@@ -3152,8 +3187,7 @@ int main(int argc, char **argv)
         unlink(ctl_path);
     munmap(ptr, SIM_SHM_CCA_SIZE);
     munmap(infos_ptr, SIM_SHM_INFOS_SIZE);
-    shm_unlink(shm_name);         // before the lock goes with the close
-    shm_unlink(shm_infos_name);
+    shm_remove();                 // before the lock goes with the close
     close(shm_fd);
     close(shm_infos_fd);
     return status;
