@@ -14,5 +14,8 @@
 {"name": "test_ref_client", "command": ["python3", "{RADIO_IF}/test_ref_client.py", "{BIN}/wssimserver", "--logdir", "{DIR}"], "needs": ["dir"], "runs": 1, "seconds": 4, "timing": true},
 {"name": "test_mixed", "command": ["{RADIO_IF}/test_mixed.sh", "{BIN}", "{WORK}", "{DIR}"], "needs": [], "runs": 1, "seconds": 12, "timing": false},
 {"name": "test_conductor", "command": ["python3", "{V}/test_conductor.py", "{BIN}/wssimserver", "--sock", "/tmp/check_all_{PID}.sock", "--logdir", "{DIR}"], "needs": ["dir"], "runs": 1, "seconds": 24, "timing": true},
-{"name": "test_power", "command": ["python3", "{V}/test_power.py", "{BIN}/wssimserver", "{DIR}"], "needs": ["dir"], "runs": 1, "seconds": 2, "timing": true}
+{"name": "test_power", "command": ["python3", "{V}/test_power.py", "{BIN}/wssimserver", "{DIR}"], "needs": ["dir"], "runs": 1, "seconds": 2, "timing": true},
+{"name": "test_server_files", "command": ["python3", "{V}/test_server_files.py", "{BIN}/wssimserver"], "needs": [], "runs": 1, "seconds": 2, "timing": true},
+{"name": "test_link_restore", "command": ["python3", "{V}/test_link_restore.py", "{BIN}/wssimserver", "{DIR}"], "needs": [], "runs": 1, "seconds": 1, "timing": false},
+{"name": "test_router_dwell", "command": ["{V}/test_router_dwell.sh", "{BIN}", "{WORK}", "{DIR}"], "needs": [], "runs": 1, "seconds": 3, "timing": false}
 ]
