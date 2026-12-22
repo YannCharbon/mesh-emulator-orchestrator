@@ -2216,7 +2216,7 @@ static int vt_ctl_run(struct ctxt *ctxt, struct vt_ctl *c, struct nsim_welcome *
     case VT_CTL_LINK:
         // A positioned pair below the hearing cutoff joins the graph, both
         // ways (docs/MEDIUM.md §11.5)
-        if (!bitmap_get(c->node, ctxt->node_graph[c->src], MAX_NODES / 64) && prop_positioned(c->src, c->node)) {
+        if (c->src != c->node && !bitmap_get(c->node, ctxt->node_graph[c->src], MAX_NODES / 64) && prop_positioned(c->src, c->node)) {
             bitmap_set(c->node, ctxt->node_graph[c->src], MAX_NODES / 64);
             bitmap_set(c->src, ctxt->node_graph[c->node], MAX_NODES / 64);
         }

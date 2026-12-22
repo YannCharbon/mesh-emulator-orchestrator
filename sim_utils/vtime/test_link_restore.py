@@ -166,6 +166,23 @@ def test_errors():
     check(not link_lines(out), f"nothing logged: {link_lines(out)}")
 
 
+def test_same_node():
+    """A link of a node with itself is refused, with and without positions, at run time and at the start."""
+    model = [positions(), "--prop-model=logdist", "--prop-tx-dbm=14"]
+    for name, options in (("topology", TOPO), ("positions", model)):
+        c, _, out = run(options, ["run_until 90000", "link 1 1 -50", "unlink-change 1 1", "quit"])
+        check(c.of("link") == ["err no link 1-1"] and c.of("unlink-change") == ["err link 1-1 was not changed"],
+              f"{name}: {c.answers}")
+        check(not link_lines(out), f"{name}: {link_lines(out)}")
+        srv = tc.Server(["--vtime=4", "--vtime-end=0.5", "--medium=central", "--vtime-link=1:1:0.1:-50", *options])
+        nodes = {n: tc.Radio(n, {}) for n in range(4)}
+        d = Driver(SOCK, nodes)
+        d.connect()
+        d.run()
+        status = srv.wait()
+        check(status == 1 and "no link 1-1 to change" in srv.output(), f"{name}: --vtime-link: {status}, {srv.output()[-300:]}")
+
+
 class Args:
     bin, sock, logdir = BIN, SOCK, OUT
 
@@ -174,7 +191,7 @@ if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     tc.ARGS = Args
     failed = 0
-    for test in (test_topology, test_positions, test_first_state, test_errors):
+    for test in (test_topology, test_positions, test_first_state, test_errors, test_same_node):
         try:
             test()
             print(f"PASS {test.__name__}")
