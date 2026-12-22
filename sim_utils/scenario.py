@@ -614,10 +614,10 @@ class Driver:
                     self.pending.append((self.now + a['for_s'], f'restart {compress_ids(nodes)}',
                                          lambda nodes=nodes: [self._start(n) for n in nodes]))
             elif do == 'leave':
-                self.node(compress_ids(nodes), 'iface down')
+                self.sa.leave(nodes)
                 if a.get('for_s'):
                     def up(nodes=nodes):
-                        self.node(compress_ids(nodes), 'iface up')
+                        self.sa.rejoin(nodes)
                         self.release(nodes)
                     self.pending.append((self.now + a['for_s'], f'interface up {compress_ids(nodes)}', up))
             elif do in ('cut_links', 'partition', 'degrade_links'):

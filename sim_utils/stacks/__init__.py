@@ -156,6 +156,16 @@ class Adapter:
     def node_on(self, n):
         """Node n was started again."""
 
+    def leave(self, nodes):
+        """The nodes leave the network and stay powered (action leave)."""
+        from stacks import wisun
+        wisun.leave(self.d, nodes)
+
+    def rejoin(self, nodes):
+        """The nodes that left come back."""
+        from stacks import wisun
+        wisun.rejoin(self.d, nodes)
+
     def restart_cmdline(self, n, cmdline):
         """The command line of a fresh instance of node n."""
         return cmdline

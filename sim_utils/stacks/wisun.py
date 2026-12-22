@@ -208,6 +208,14 @@ class WisunAdapter(stacks.Adapter):
 # What follows is called with the scenario driver as dr (or self): the defaults
 # of the adapter's hooks of the same names (stacks.Adapter), for every stack.
 
+def leave(dr, nodes):
+    dr.node(compress_ids(nodes), 'iface down')
+
+
+def rejoin(dr, nodes):
+    dr.node(compress_ids(nodes), 'iface up')
+
+
 # The load: the programs' generator (app_wsbrd/app_load.c), set by commands
 
 def load_stop(dr):
