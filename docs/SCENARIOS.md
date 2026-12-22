@@ -236,6 +236,24 @@ The resolution of these times is `poll_s`. The `repaired` condition reads the la
 
 `scenario_plan.json` (format `wssim-scenario-plan 1`) holds, besides the steps and phases of the dry run (§10), what the file leaves to its defaults: `stack` (its identifier), `settings` and `report` (the values in force, given or default), `plots`, and `phase_defaults`: `omitted`, what a hand-written phase does without the field, and `fields`, the values of the fields left out of a `start`, `load`, `measure`, `end` or `repeat` that is given (`interval_s`: without a rate). The defaults of a condition's own fields are in the catalog (§13.3), and those of a block in its parameters; the plan shows a block's phases with them filled in.
 
+`scenario_events.jsonl` has the lines of `scenario.log` as JSON, one per line. The first is `{"format": "wssim-scenario-events 1", "scenario": <name>, "stack": <identifier>}`; each other has `t_s`, `kind`, `text` (as in `events[]`) and the values of its kind:
+
+| `kind` | Values |
+| --- | --- |
+| `step_started`, `step_ended`, `step_skipped` | `step`, `name`; the end also `state`, a skipped step `reason` |
+| `phase_started`, `phase_ended`, `phase_skipped` | `phase` (its name), `step`; a start and an end also `detail`, an end `met`, a skipped phase `reason` |
+| `start_timeout` | A start condition not met in time: `phase`, `step`, `detail`, `on_timeout` |
+| `load` | `flows`, `rate_pps`; when it is not off also `phase`, `iteration`, `interval_s`, `members`, `left_out`, `step_tag` |
+| `action`, `undo` | `do` and what it acted on (`nodes`, `spec`, `name`); an undone action `what` |
+| `mark` | `mark` |
+| `node_started`, `restart_failed` | `node`; a start also `log` |
+| `window` | A window of a capacity search: `phase`, `window`, `rate_pps`, `offered_pps`, `met`, `detail` |
+| `disruption_closed` | Wi-SUN: `phase`, `do`, `repair_t_s`, `repair_e2e_t_s` |
+| `done` | The scenario's end |
+| `note` | Anything else, a stack plugin's notes included: the text alone |
+
+A reader ignores the kinds and the values it does not know.
+
 With `POWER`, `power_snap.jsonl` holds one line per snapshot (`tag`, `t_us`, per node `[id, charge_uc, mcu_uc, listen_uc, receive_uc, tx_uc, other_uc]`), at every phase's and iteration's bounds.
 
 ## 8. Control protocol (`wssimserver --vtime-control`)

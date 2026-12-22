@@ -37,7 +37,7 @@ its seed and its scenario file.
 
 Standard library only.
 """
-import json, math, os, random, re, socket, subprocess, sys, time, traceback
+import json, math, os, random, socket, subprocess, sys, time, traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import runinfo  # noqa: E402
@@ -50,6 +50,8 @@ from scenario_schema import (FORMAT, METRICS, SAMPLED, BLOCKS, schema, check, dr
                              RANK_ALIASES, fmt_value, stack_of, catalog, not_installed)
 
 RESULT_FORMAT = 'wssim-scenario-result 1'
+EVENTS_FORMAT = 'wssim-scenario-events 1'     # the first line of EVENTS_FILE names it
+EVENTS_FILE = 'scenario_events.jsonl'
 
 # --------------------------------------------------------------------- driver
 
@@ -252,7 +254,7 @@ class Driver:
                     self.next_tick += self.window_s
             for p in sorted([p for p in self.pending if p[0] <= self.now + 1e-9], key=lambda x: x[0]):
                 self.pending.remove(p)
-                self.note(f'undo: {p[1]}')
+                self.note(f'undo: {p[1]}', 'undo', what=p[1])
                 p[2]()
             if self.open_disruptions() and self.now >= (self.last_track or self.now) + self.poll - 1e-9:
                 self.track()
@@ -265,13 +267,17 @@ class Driver:
         charged in the power ledger (the conductor's "ask")."""
         return self.sa.refresh(net, tree)
 
-    def note(self, text):
+    def note(self, text, kind='note', **fields):
+        """An event of the scenario: a line of the result, of the server's log and of scenario.log, and a JSON
+        line of scenario_events.jsonl, which alone has its kind and its values (docs/SCENARIOS.md §7)."""
         self.record['events'].append({'t_s': round(self.now, 6), 'text': text})
         try:
             self.cmd('log ' + text.replace('\n', ' '))
         except Abort:
             raise
         print(f'scenario {self.now:9.3f} s: {text}', file=self.log, flush=True)
+        with open(os.path.join(self.dir, EVENTS_FILE), 'a') as f:
+            f.write(json.dumps({'t_s': round(self.now, 6), 'kind': kind, 'text': text, **fields}) + '\n')
 
     def counters(self):
         """The conductor's totals so far, with "_rx": per receiver (heard,
@@ -553,7 +559,7 @@ class Driver:
             self.node('all', 'load stop')
             self.load = None
             self.load_args = None
-            self.note(f'load off')
+            self.note(f'load off', 'load', flows=[], rate_pps=0)
             return
         base = dict(self.settings.get('load', {}))
         base.update(spec)
@@ -607,7 +613,9 @@ class Driver:
                                                'members': len(members), 'payload_b': base.get('payload_b', 64)}
         self.note(f'load {",".join(flows)} {rate:.4g} packets/s per flow ({len(members)} routers, '
                   f'one every {interval:.4g} s each), step tag {self.step}'
-                  + (f'; without a route, left out: {compress_ids(left_out)}' if left_out else ''))
+                  + (f'; without a route, left out: {compress_ids(left_out)}' if left_out else ''),
+                  'load', phase=phase_name, iteration=iteration, flows=flows, rate_pps=rate, interval_s=interval,
+                  members=len(members), left_out=left_out, step_tag=self.step)
 
     # ------------------------------------------------------------ actions
 
@@ -615,7 +623,7 @@ class Driver:
         do = a['do']
         out = {'do': do}
         if do == 'mark':
-            self.note('mark: ' + a.get('text', ''))
+            self.note('mark: ' + a.get('text', ''), 'mark', mark=a.get('text', ''))
         elif do == 'interferer_add':
             spec = a['spec'] + (f',name={a["name"]}' if a.get('name') and 'name=' not in a['spec'] else '')
             r = self.cmd('intf add ' + spec)
@@ -626,11 +634,11 @@ class Driver:
                 nm = r.split()[1]
                 self.pending.append((self.now + a['for_s'], f'interferer {nm} removed',
                                      lambda nm=nm: self.cmd('intf remove ' + nm)))
-            self.note(f'interferer added: {spec} ({r})')
+            self.note(f'interferer added: {spec} ({r})', 'action', do=do, spec=spec)
         elif do == 'interferer_remove':
             r = self.cmd('intf remove ' + a.get('name', 'all'))
             out['result'] = r
-            self.note(f'interferer {a.get("name", "all")} removed ({r})')
+            self.note(f'interferer {a.get("name", "all")} removed ({r})', 'action', do=do, name=a.get('name', 'all'))
         else:
             if do == 'partition':
                 ga, wa = self.select(a['a'])
@@ -704,7 +712,7 @@ class Driver:
                         for x, y in pairs:
                             self.cut -= {(x, y), (y, x)}
                     self.pending.append((self.now + a['for_s'], f'{do} undone ({len(pairs)} links)', restore))
-            self.note(f'{do}: {why}: nodes {compress_ids(nodes)}')
+            self.note(f'{do}: {why}: nodes {compress_ids(nodes)}', 'action', do=do, nodes=sorted(set(nodes)))
             if do in ('kill', 'leave', 'cut_links', 'partition', 'degrade_links'):
                 failed = set(nodes) if do in ('kill', 'leave') else set()
                 # cut off: the nodes below the failed ones; with links cut or
@@ -788,7 +796,7 @@ class Driver:
     def _start(self, n):
         cmdline = self.programs.get(n)
         if not cmdline:
-            self.note(f'restart of node {n}: no command line (programs.txt)')
+            self.note(f'restart of node {n}: no command line (programs.txt)', 'restart_failed', node=n)
             return
         cmdline = self.sa.restart_cmdline(n, cmdline)
         base = f'if{n}' if os.path.exists(os.path.join(self.dir, f'if{n}.log')) else 'br' if n == 0 else f'node{n}'
@@ -813,7 +821,7 @@ class Driver:
             # a client of the radio interface takes no Wi-SUN command
             if self.load_args and n not in getattr(self.run, 'if_nodes', ()):
                 self.node(str(n), f'load set {self.load_args}')
-        self.note(f'node {n} started again ({name}: {r})')
+        self.note(f'node {n} started again ({name}: {r})', 'node_started', node=n, log=name)
 
     def _link_rssi(self, x, y):
         """The level of a link in the run's topology, None without one. The "link" command sets both directions: of
@@ -1106,16 +1114,18 @@ class Driver:
         us['state'] = state
         us['t_end_s'] = round(self.now, 6)
         if state == 'skipped':
-            self.note(f'step {p["x_index"]} {p.get("x_step_name")} skipped: {rec.get("skip_reason")}')
+            self.note(f'step {p["x_index"]} {p.get("x_step_name")} skipped: {rec.get("skip_reason")}',
+                      'step_skipped', step=p['x_index'], name=p.get('x_step_name'), reason=rec.get('skip_reason'))
         else:
             self.note(f'step {p["x_index"]} {p.get("x_step_name")} ends ({state})'
-                      + (f': {us["reason"]}' if us.get('reason') else ''))
+                      + (f': {us["reason"]}' if us.get('reason') else ''),
+                      'step_ended', step=p['x_index'], name=p.get('x_step_name'), state=state)
 
     def skip_phase(self, p, rec, reason):
         rec['skipped'] = True
         rec['skip_reason'] = reason
         self.skipped_steps.setdefault(p['x_index'], reason)
-        self.note(f'phase {p["name"]} skipped: {reason}')
+        self.note(f'phase {p["name"]} skipped: {reason}', 'phase_skipped', phase=p['name'], step=p['x_index'], reason=reason)
         self.end_step(p, rec, 'skipped')
 
     def run_phase(self, p, prev_end):
@@ -1135,7 +1145,8 @@ class Driver:
         if us.get('state') == 'pending':
             us['state'] = 'running'
             us['t_start_s'] = round(self.now, 6)
-            self.note(f'step {p["x_index"]} {p.get("x_step_name")} starts')
+            self.note(f'step {p["x_index"]} {p.get("x_step_name")} starts',
+                      'step_started', step=p['x_index'], name=p.get('x_step_name'))
             self.write_result('running')
         # start
         start = p.get('start')
@@ -1147,7 +1158,8 @@ class Driver:
             if not met:
                 how = start.get('on_timeout', 'start')
                 rec['start']['on_timeout'] = how
-                self.note(f'phase {p["name"]}: start condition not met after {start.get("timeout_s", 3600)} s ({detail}): {how}')
+                self.note(f'phase {p["name"]}: start condition not met after {start.get("timeout_s", 3600)} s ({detail}): {how}',
+                          'start_timeout', phase=p['name'], step=p['x_index'], detail=detail, on_timeout=how)
                 if how == 'skip':
                     self.skip_phase(p, rec, f'start condition not met after {start.get("timeout_s", 3600)} s')
                     return
@@ -1157,7 +1169,8 @@ class Driver:
         else:
             rec['start'] = {'t_s': round(self.now, 6), 'met': True, 'detail': 'right after the previous phase'}
         t0 = self.now
-        self.note(f'phase {p["name"]} starts ({rec["start"]["detail"]})')
+        self.note(f'phase {p["name"]} starts ({rec["start"]["detail"]})',
+                  'phase_started', phase=p['name'], step=p['x_index'], detail=rec['start']['detail'])
         # Test hooks (sim_utils/vtime/test_scenario.sh, which sets the variable):
         # a raw node command, an error inside the driver
         if os.environ.get('WSSIM_TEST_HOOKS') == '1':
@@ -1228,7 +1241,9 @@ class Driver:
             self.results[p['name']] = {'metrics': m, 'flow': self.flow_of(None),
                                        'offered_pps': fl.get('offered_pps') or (self.load and self.load['rate_pps'])}
             self.sa.phase_end(p, rec)
-        self.note(f'phase {p["name"]} ends ({rec.get("end", {}).get("detail", "")})')
+        self.note(f'phase {p["name"]} ends ({rec.get("end", {}).get("detail", "")})',
+                  'phase_ended', phase=p['name'], step=p['x_index'], met=rec.get('end', {}).get('met'),
+                  detail=rec.get('end', {}).get('detail', ''))
         self.end_step(p, rec)
         self.write_result('running')
 
@@ -1331,7 +1346,9 @@ class Driver:
                 its.append(it)
                 i += 1
                 self.note(f'phase {p["name"]} window {i - 1}: {self.load["rate_pps"]:.4g} packets/s '
-                          f'(measured {f.get("offered_pps") or 0:.4g}): {detail}' + (' (condition met)' if ok else ''))
+                          f'(measured {f.get("offered_pps") or 0:.4g}): {detail}' + (' (condition met)' if ok else ''),
+                          'window', phase=p['name'], window=i - 1, rate_pps=self.load['rate_pps'],
+                          offered_pps=f.get('offered_pps'), met=ok, detail=detail)
                 held = held + 1 if ok else 0
                 if not ok or held >= confirm or i >= r.get('max', 12):
                     break
@@ -1401,6 +1418,8 @@ class Driver:
         self.record['start_wall'] = time.time()
         with open(os.path.join(self.dir, 'scenario_plan.json'), 'w') as f:
             json.dump(self.plan, f, indent=1)
+        with open(os.path.join(self.dir, EVENTS_FILE), 'w') as f:
+            f.write(json.dumps({'format': EVENTS_FORMAT, 'scenario': self.doc.get('name'), 'stack': self.stack.id}) + '\n')
         status, code = 'completed', 0
         try:
             r = self.rf.readline()     # the first pause: "at 0"
@@ -1412,7 +1431,7 @@ class Driver:
             for p in self.phases:
                 self.run_phase(p, prev_end)
                 prev_end = self.now
-            self.note('scenario done')
+            self.note('scenario done', 'done')
         except Stop as e:
             status = f'aborted: {e}'
         except Abort as e:

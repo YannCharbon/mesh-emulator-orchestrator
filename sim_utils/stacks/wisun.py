@@ -197,7 +197,9 @@ class WisunAdapter(stacks.Adapter):
         d['repaired_e2e'] = d['repair_e2e_t_s'] is not None
         dr.note(f'disruption of {d["phase"]} ({d["do"]}) closed: route repair '
                 f'{d["repair_t_s"]} s, end to end {d["repair_e2e_t_s"]} s'
-                + (' (scenario ended first)' if at_end else ''))
+                + (' (scenario ended first)' if at_end else ''),
+                'disruption_closed', phase=d['phase'], do=d['do'], repair_t_s=d['repair_t_s'],
+                repair_e2e_t_s=d['repair_e2e_t_s'])
 
 
 # The core's metrics read from the Wi-SUN nodes' lines (NET1) and packets
