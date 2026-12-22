@@ -463,13 +463,29 @@ The profile is the one for duty-cycled nodes (§7, "Which profile"). `sim_utils/
 -g 1,2:-79.5   # a leading -g is accepted
 ```
 
-**Node logs.** The server does not read a client's output; `run.sh` writes it to `if<i>.log`. The controller of the mesh test bench (repository `mesh-testbed-controller`) reads these logs: it takes the **first word of each line as the virtual time in µs** since the start of the run (a decimal integer, the `now_us` of the wake that printed it), and a line that holds `MOP1 ` followed by one JSON object to the end of the line as an observation in its Mesh Observation Protocol, for example:
+**Node logs.** The server does not read a client's output; `run.sh` writes it to `if<i>.log`. The tools that read these logs (`sim_utils/mop_log.py` for the scenario driver, and any observer that shows a run) expect lines of this form:
+
+- the **first word is the virtual time in µs** since the start of the run (a decimal integer, the `now_us` of the wake that printed the line), the second the node's ID;
+- the third word is `MOP1` for an observation of the node, `CTL1` for the answer to a control message (§4.15), or anything else for the client's own lines, which are free text;
+- after `MOP1`, one JSON object to the end of the line:
 
 ```
-97803200 MOP1 {"mop":1,"type":"report","seq":12,"t_ms":97803,"node":{"id":4,"state":"operational"},"counters":{"tx":31}}
+97803200 4 MOP1 {"mop":1,"type":"report","seq":12,"t_ms":97803,"node":{"id":4,"role":"router","state":"operational"},"relations":[{"kind":"parent","peer_id":1,"preferred":true}],"counters":{"tx":31}}
 ```
 
-Text may come between the time and `MOP1 ` (the reference client prints its node ID there). The JSON is specified in that repository's `docs/STACK_NEUTRAL_MODEL.md` (§3 for the messages, §3.1 for the text-line form, §6.1 for clients of this interface). Other lines are free text.
+An observation (Mesh Observation Protocol, version 1) has `mop` = 1 and a `type`: `report` (the default when it is left out), `event` or `ack`. No field below is required by the interface, and a reader ignores those it does not know; a report with the node's ID, its state and its parent is enough to follow the network.
+
+| Field of a report | Content |
+| --- | --- |
+| `seq`, `t_ms` | the message's number (0 if not counted) and the node's own clock in ms |
+| `node` | `id`; `state`, a word of the stack (`starting`, `operational`); `role`, also the stack's (`router`); `root`, true for the root of the network; optionally `name`, `stack`, `version`, `detail` (a sentence) and `uptime_s` |
+| `relations` | one object per relation to a peer: `kind` (`parent`), `peer_id` (the peer's node ID) and `preferred`, true for the parent in use |
+| `links` | one object per neighbour: `peer_id`, `rssi_in` (dBm), `quality` (0 to 1), `age_s` (since it was last heard) |
+| `counters` | names of the stack's choice with totals since the node's start |
+| `values` | other quantities, by name |
+| `settings` | the settings a run may change: `name`, `type` (`int`, `num`, ...), `value`, optionally `min` and `max` |
+
+An `event` has `node` (with `id`), `level` (`info`, `warn`), `cat` (a category) and `text`. A client prints a report when its state or parent changes and at a period of its own choice; the output adds no wake and changes nothing in the run. `radio_if/ref_client.py` prints all of these (`--mop-period-ms`).
 
 Useful server options (all in `wssimserver --help`): `--vtime-end`, `-g` (topology and link values), `--vtime-link`, `--vtime-cut`, `--vtime-kill`, `--vtime-start`, `--vtime-power-up`, `--drift`, `--drift-random`, `--medium-*` (thresholds, the per-frame log, §8), `--sniff-*` (the detection model and the per-sniff log, §6.7), `--power*`, `--vtime-frames` (every frame sent, with its PSDU in hex). `--vtime-drop` reads the PSDU as an IEEE 802.15.4 frame (its sequence number) and is meaningful only for such frames. `--power` cannot be combined with `--vtime-kill` or `--vtime-start`.
 

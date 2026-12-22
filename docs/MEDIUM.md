@@ -942,7 +942,7 @@ Positions (§11) need a positions file and stay opt-in in every preset. So do th
 - **New work:** the default (`calibrated`). `realistic` shows the effect of slowly varying links and imperfect RSSI on a protocol; its two additions are illustrative, so a result that depends on them should be reported with and without them.
 - **Comparison with runs made before the presets:** `--medium-preset=basic`. `em4` reproduces the MVP's collision figures (upper bounds).
 - **A single setting:** any option after the preset, for example `--medium-preset=calibrated --medium-fading=off` or `--medium-capture-model=step`.
-- **Scripts:** `run.sh` passes `SIM_OPTS` to the server (`SIM_OPTS=--medium-preset=basic`); `run_scale.py` takes `--server-opts`; the web application's run configuration takes `serverOptions` ([OTHER_STACKS.md](OTHER_STACKS.md)).
+- **Scripts:** `run.sh` passes `SIM_OPTS` to the server (`SIM_OPTS=--medium-preset=basic`); `run_scale.py` takes `--server-opts`; a program that builds the command line takes the options from `--describe=json` (§11.12).
 
 Tests that compare logs or encode the formulas of one medium model pin `basic`; the others run the default:
 
