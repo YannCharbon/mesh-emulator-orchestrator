@@ -160,4 +160,14 @@ static inline bool fw_api_older_than(const struct wsbr_ctxt *ctxt,
 
 void wsbr_handle_reset(struct wsbr_ctxt *ctxt, const char *version_fw_str);
 
+// The unicast dwell interval of a router (wsrouter.c): its setting, announced
+// in its US-IE. The split-process router (wsnode) keeps the default. A router
+// applies no broadcast_interval nor broadcast_dwell_interval of its own: the
+// broadcast schedule is the PAN's, taken from its parent's BS-IE.
+#ifdef MAC_INPROCESS
+#define WSROUTER_UC_DWELL(ctxt) ((ctxt)->uc_dwell_interval)
+#else
+#define WSROUTER_UC_DWELL(ctxt) WS_FHSS_UC_DWELL_INTERVAL
+#endif
+
 #endif

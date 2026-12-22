@@ -117,7 +117,7 @@ static void wsbr_configure_ws(struct wsbr_ctxt *ctxt)
     // Note that calling ws_management_fhss_timing_configure() is redundant
     // with the two function calls bellow.
     ret = ws_management_fhss_unicast_channel_function_configure(ctxt->rcp_if_id, channel_function, fixed_channel,
-                                                                WS_FHSS_UC_DWELL_INTERVAL);
+                                                                WSROUTER_UC_DWELL(ctxt));
     WARN_ON(ret);
     ret = ws_management_fhss_broadcast_channel_function_configure(ctxt->rcp_if_id, channel_function, fixed_channel,
                                                                   WS_FHSS_BC_DWELL_INTERVAL, WS_FHSS_BC_INTERVAL);
