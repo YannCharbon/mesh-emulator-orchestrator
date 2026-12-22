@@ -40,6 +40,7 @@ Standard library only.
 import json, math, os, random, re, socket, subprocess, sys, time, traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import runinfo  # noqa: E402
 import runlog  # noqa: E402
 import stacks  # noqa: E402
 import topology  # noqa: E402
@@ -130,14 +131,11 @@ class Driver:
                 k, _, cmd = line.rstrip('\n').partition(' ')
                 if k.isdigit():
                     self.programs[int(k)] = cmd
-        self.seed = 1
-        try:
-            m = re.search(r'seed=(\d+)', open(os.path.join(rundir, 'run_info.txt')).read())
-            self.seed = int(m.group(1)) if m else 1
-        except OSError:
-            pass
-        self.power = os.path.exists(os.path.join(rundir, 'run_info.txt')) and \
-            'power=' in open(os.path.join(rundir, 'run_info.txt')).read()
+        info = runinfo.load(rundir) or {}
+        self.seed = info['seed'] if info.get('seed') is not None else 1
+        self.server_options = runinfo.server_options(info)
+        # The server keeps a power ledger: POWER of run.sh, or --power among the options
+        self.power = bool(info.get('power')) or runinfo.option(self.server_options, '--power') is not None
         self.positions = self._positions()
         self.need_net = False
         self.link_levels = None     # {frozenset of two nodes: dBm} of topology.txt, read once
@@ -329,12 +327,7 @@ class Driver:
     def _positions(self):
         """Node positions: the server's --positions file, else the run's display/positions.txt (a building given to the
         run for display only, the links coming from a topology)."""
-        try:
-            info = open(os.path.join(self.dir, 'run_info.txt')).read()
-        except OSError:
-            info = ''
-        m = re.search(r'--positions[= ](\S+)', info)
-        path = m.group(1) if m else os.path.join(self.dir, 'display', 'positions.txt')
+        path = runinfo.option(self.server_options, '--positions') or os.path.join(self.dir, 'display', 'positions.txt')
         if not os.path.exists(path):
             return {}
         pos = {}

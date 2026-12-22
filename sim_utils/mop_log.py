@@ -21,6 +21,7 @@ library only.
 """
 import json, os, re
 
+import runinfo
 from runlog import Tail
 
 IF_LOG_RE = re.compile(r'^if(\d+)(?:\.r(\d+))?\.log$')
@@ -70,12 +71,8 @@ class MopRun:
         self.expected = self._if_nodes()
 
     def _if_nodes(self):
-        """The node IDs the run started (run_info.txt if_nodes=)."""
-        try:
-            m = re.search(r'if_nodes=([\d ]*?)(?: \w+=|\n|$)', open(os.path.join(self.dir, 'run_info.txt')).read())
-        except OSError:
-            return []
-        return sorted(int(x) for x in m.group(1).split()) if m else []
+        """The node IDs the run started (the run's record, runinfo.py)."""
+        return sorted((runinfo.load(self.dir) or {}).get('client_nodes') or [])
 
     def node(self, nid):
         n = self.nodes.get(nid)

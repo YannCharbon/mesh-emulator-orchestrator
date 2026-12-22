@@ -37,12 +37,14 @@ for n in "${SIZES[@]}"; do
 	echo "== $n nodes, $DUR simulated seconds: $R"
 	bash "$HERE/run.sh" "$BIN" "$WORK" "$R" "$DUR"
 	RC=$?
-	read -r WALL RSS_SUM RSS_MAX < <(python3 - "$R" <<'EOF'
+	read -r WALL RSS_SUM RSS_MAX < <(python3 - "$R" "$HERE/.." <<'EOF'
 import sys, os
 d = sys.argv[1]
-info = dict(kv.split('=', 1) for line in open(os.path.join(d, 'run_info.txt'))
-            for kv in line.split() if '=' in kv)
-wall = float(info['end_wall']) - float(info['start_wall']) if 'end_wall' in info else float('nan')
+sys.path.insert(0, sys.argv[2])
+import runinfo
+info = runinfo.load(d)
+end = info['end'].get('end_wall')
+wall = end - info['start_wall'] if end is not None else float('nan')
 rss = []
 try:
     rss = [int(l.split()[1]) for l in open(os.path.join(d, 'rss.txt')) if l.strip()]

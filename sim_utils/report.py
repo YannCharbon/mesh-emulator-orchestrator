@@ -31,6 +31,7 @@ Standard library only.
 import bisect, json, os, re, statistics, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import runinfo  # noqa: E402
 import runlog  # noqa: E402
 import topology  # noqa: E402
 from scenario_schema import SERIES_COLUMNS, REPORT_WINDOW_S  # noqa: E402
@@ -44,18 +45,20 @@ def r4(v, n=4):
 
 
 def read_info(d):
-    info = {}
-    try:
-        txt = open(os.path.join(d, 'run_info.txt')).read()
-    except OSError:
-        return info, ''
-    for line in txt.splitlines():
-        for m in re.finditer(r'(\w+)=(\S*)', line.split(' phy_env=')[0]):
-            info.setdefault(m.group(1), m.group(2))
-        for key in ('app_opts', 'sim_opts', 'events', 'power', 'scenario'):
-            if line.startswith(key + '='):
-                info[key] = line[len(key) + 1:]
-    return info, txt
+    """The run's record (runinfo.load) in the words of run_info.txt that the report uses."""
+    rec = runinfo.load(d)
+    if rec is None:
+        return {}
+    info = {k: rec[v] for k, v in (('seed', 'seed'), ('nodes', 'nodes'), ('vtime_end', 'vtime_end_s'), ('conf', 'conf'))
+            if rec.get(v) is not None}
+    for k, v in (('app_opts', 'app_options'), ('sim_opts', 'server_options')):
+        if rec.get(v):
+            info[k] = ' '.join(rec[v])
+    if rec.get('power'):
+        info['power'] = rec['power']['profile']
+    if (rec.get('inputs') or {}).get('scenario'):
+        info['scenario'] = rec['inputs']['scenario']
+    return info
 
 
 def load_settings(app_opts):
@@ -361,7 +364,7 @@ def resolve_plots(plots, series):
 
 
 def report(d, top=5, pdr_min=0.99, lat_factor=3.0, tail=20.0, window_s=None):
-    info, info_txt = read_info(d)
+    info = read_info(d)
     run = runlog.Run(d)
     run.update()
     srv = simserver(d)
@@ -381,8 +384,8 @@ def report(d, top=5, pdr_min=0.99, lat_factor=3.0, tail=20.0, window_s=None):
                   'end_reason': srv.get('end_reason'), 'wall_s': srv.get('wall_s'), 'conf': info.get('conf'),
                   'medium_preset': 'legacy' if legacy_medium(info.get('sim_opts')) else srv.get('preset'),
                   'sim_opts': info.get('sim_opts'),
-                  'power_profile': info.get('power') and info['power'].split()[0], 'load': ls,
-                  'scenario': info.get('scenario', '').split()[0] if info.get('scenario') else None}
+                  'power_profile': info.get('power'), 'load': ls,
+                  'scenario': info.get('scenario')}
 
     # ---- topology (the end of the run): NET1 parents, else the BR's table
     par = run.parents()

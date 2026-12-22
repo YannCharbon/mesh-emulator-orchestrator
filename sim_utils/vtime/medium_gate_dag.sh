@@ -55,7 +55,7 @@ for m in $MODES; do
     if [ "$m" = legacy ] && [ -n "${REUSE_LEGACY:-}" ]; then
         for s in $SEEDS; do
             [ -d "$REUSE_LEGACY/seed$s" ] || { echo "medium_gate_dag: no $REUSE_LEGACY/seed$s" >&2; exit 2; }
-            grep -q "vtime_end=$DUR " "$REUSE_LEGACY/seed$s/run_info.txt" ||
+            [ "$(python3 "$HERE/../runinfo.py" show "$REUSE_LEGACY/seed$s" vtime_end_s)" = "$DUR" ] ||
                 { echo "medium_gate_dag: $REUSE_LEGACY/seed$s is not a $DUR s run" >&2; exit 2; }
         done
         ln -s "$(realpath "$REUSE_LEGACY")" "$OUT/legacy"

@@ -167,7 +167,8 @@
 # Output in <outdir>: simserver.log, br.log, node<i>.log (each line starts with
 # NSIM_EPOCH_S + virtual time, written by the simulation port), if<i>.log
 # (the clients' output, as they write it), t0 (= NSIM_EPOCH_S), topology.txt,
-# exit_codes.txt, run_info.txt, input/ (copies of the server's network
+# exit_codes.txt, run_info.txt, run.json (the run's record: README.md, "The
+# run's record"), input/ (copies of the server's network
 # inputs, see SIM_OPTS), and with Nanostack programs only: log_wsbr (the
 # BR's trace file), storage/ (the stack's key storage, fresh for every run),
 # examples (a link to <workdir>/examples). A run of clients only (node 0 in
@@ -199,6 +200,7 @@ OUT=$(realpath "$OUT")
 if [ -n "$(ls -A "$OUT")" ]; then
 	echo "run.sh: $OUT is not empty" >&2; exit 1
 fi
+TOPOLOGY=${TOPO:+$(realpath "$TOPO")}
 if [ -n "${TOPO:-}" ]; then
 	# As wssimserver --group-file: comments, blanks and a leading -g dropped
 	sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^--group=//' -e 's/^-g[[:space:]]*//' "$TOPO" |
@@ -422,6 +424,16 @@ abort() {
 	exit 1
 }
 trap 'abort "interrupted"' INT TERM HUP
+# run.json (runinfo.py): written before the programs start, completed however
+# this script ends, by a signal too: the processes are stopped first. A second
+# signal does not interrupt that, which is short and bounded. A run whose
+# record cannot be written is still a run.
+record_end() {
+	local rc=$?
+	trap '' INT TERM HUP
+	timeout --foreground -s KILL 5 python3 "$SIMUTILS/runinfo.py" end "$OUT" $rc 2> /dev/null
+}
+trap record_end EXIT
 
 # The programs run in <outdir>, with examples/ linked there (the configs name
 # their certificates relative to the working directory), and the key storage
@@ -496,7 +508,14 @@ if [ -n "${SCENARIO:-}" ]; then
 	echo "scenario=$SCENARIO ctl=$CTLSOCK" >> "$OUT/run_info.txt"
 	cp "$SCENARIO" "$OUT/scenario.json"
 fi
-start simserver "$BIN/wssimserver" "${CTLOPT[@]}" --group-file="$OUT/topology.txt" --vtime=$((NODES + NSBR + NIF)) --vtime-end="$DUR" "${PWR[@]}" ${SIM_OPTS:-} "${CTL[@]}" "${DUMPOPT[@]}" "$SOCK"
+SERVER=("$BIN/wssimserver" "${CTLOPT[@]}" --group-file="$OUT/topology.txt" --vtime=$((NODES + NSBR + NIF)) --vtime-end="$DUR" "${PWR[@]}" ${SIM_OPTS:-} "${CTL[@]}" "${DUMPOPT[@]}" "$SOCK")
+CONFS=()            # the Nanostack programs' configurations, when the run has such programs
+(( NSBR + NODES > 0 )) && CONFS=(br_conf="$BR_CONF" node_conf="$NODE_CONF")
+python3 "$SIMUTILS/runinfo.py" begin "$OUT" build_dir="$BIN" work_dir="$WORK" server="$(printf '%q ' "${SERVER[@]}")" \
+	topology="$TOPOLOGY" scenario="${SCENARIO:-}" power_profile="${POWER:-}" \
+	"${CONFS[@]}" ||
+	echo "run.sh: run.json not written" >&2
+start simserver "${SERVER[@]}"
 SIM_PID=$!
 for (( i = 0; i < 200; i++ )); do
 	[ -S "$SOCK" ] && break

@@ -51,6 +51,9 @@ the gate's criteria are in MEDIUM.md §8).
 """
 import collections, math, os, re, statistics, sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import runinfo  # noqa: E402
+
 OUTCOMES = ['ok', 'noise', 'interference', 'captured', 'below_lock', 'busy',
             'not_listening', 'tx_abort', 'left']
 LOSSES = ['noise', 'interference', 'captured', 'below_lock', 'busy', 'tx_abort', 'left']
@@ -189,14 +192,8 @@ def read_nodes(run, traffic_from):
                  if (m := re.fullmatch(r'node(\d+)\.log', f)))
     if not ids:
         return None
-    end = None
-    try:
-        for l in open(os.path.join(run, 'run_info.txt')):
-            m = re.search(r'vtime_end=(\d+)', l)
-            if m:
-                end = float(m.group(1))
-    except OSError:
-        pass
+    end = (runinfo.load(run) or {}).get('vtime_end_s')
+    end = None if end is None else int(end)
     ms = {}
     lost = collections.Counter()
     req = {}                                        # (node, n) -> t of "Q n" sent to the BR

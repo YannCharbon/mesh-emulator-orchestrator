@@ -82,6 +82,14 @@ function(wssim_add_server)
     # -O0 (x86-64 SSE, no FMA contraction without -mfma).
     target_compile_options(wssimserver PRIVATE -O2)
     install(TARGETS wssimserver RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    # <build>/commits.txt: what the build was made from, for the run records
+    # (sim_utils/vtime/run.sh, sim_utils/runinfo.py). No program contains it.
+    add_custom_target(build_commits
+        ALL
+        BYPRODUCTS commits.txt
+        COMMENT "Noting the commits of the build..."
+        COMMAND ${CMAKE_SOURCE_DIR}/commits.sh ${CMAKE_SOURCE_DIR} ${NANOSTACK_DIR} commits.txt)
+    add_dependencies(wssimserver build_commits)
 endfunction()
 
 # -DWSSIM_SERVER_ONLY=ON: configure and build wssimserver alone, for a stack
