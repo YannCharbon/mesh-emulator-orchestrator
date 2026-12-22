@@ -11,11 +11,13 @@ wssimserver of a real run on the same PC. Exit status 0 when every test passes.
 import argparse
 import atexit
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -352,6 +354,60 @@ def test_loop_cap():
     at1000 = sum(1 for t, *_ in log if t == 1000)
     check(at1000 == 100000, f"{at1000} wakes at 1000")
     check(d.quit == {1, 2}, "xq after the loop cap")
+
+
+class SpinOnText(Behaviour):
+    """Once it got a text of the scenario driver ("xL"), its deadline is always now."""
+    spin = False
+
+    def on_text(self, text):
+        self.spin = True
+
+    def next_deadline(self):
+        return self.now if self.spin else NEVER
+
+
+class Sniffer(Behaviour):
+    """One preamble sniff, from 0 to 1 s."""
+
+    def start(self):
+        self.sniff(0, 1000000)
+
+
+def test_loop_queue_head():
+    """The queue printed when a run is stopped names every kind of event. The
+    driver's text makes node 1 spin at 1 ms, before the text to node 3 and the
+    end of node 4's sniff are due."""
+    ctl = ARGS.sock + ".ctl"
+    srv = Server(["--vtime=3", "--medium=central", f"--vtime-control={ctl}"] + graph_args([(1, 3), (3, 4)]))
+    texts = []
+
+    def drive():
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s, s.makefile("r") as f:
+            for _ in range(500):
+                if os.path.exists(ctl):
+                    break
+                time.sleep(0.01)
+            s.connect(ctl)
+            f.readline()
+            for c in ("run_until 1000", "node 1,3 hello", "run_until 2000"):
+                s.sendall((c + "\n").encode())
+                texts.append(f.readline().strip())
+    nodes = {1: SpinOnText(1), 3: Behaviour(3), 4: Sniffer(4)}
+    d = Driver(ARGS.sock, nodes)
+    th = threading.Thread(target=drive, daemon=True)
+    th.start()
+    d.connect()
+    d.run(timeout=120)
+    status = srv.wait(120)
+    th.join(10)
+    out = srv.output()
+    check(status != 0 and "same-time loop" in out, f"exit status {status}, no same-time loop")
+    check(texts[1] == "ok 2", f"answers {texts}")
+    check((1000, "xL", b"hello") in nodes[1].rx, f"node 1 got {nodes[1].rx}: not the text after \"xL\"")
+    head = out[out.index("queue head"):]
+    for node, t, kind in ((1, 1000, "deadline"), (3, 1000, "control"), (4, 1000000, "sniff")):
+        check(re.search(rf"t={t} us node={node} seq=\d+ {kind}\b", head), f"node {node}'s {kind} event: {head[:400]}")
 
 
 def test_sigint():
@@ -1320,6 +1376,7 @@ def main():
         ("past_deadline", test_past_deadline),
         ("many_nodes", test_many_nodes),
         ("loop_cap", test_loop_cap),
+        ("loop_queue_head", test_loop_queue_head),
         ("sigint", test_sigint),
         ("disconnect", test_disconnect),
         ("vtime_refuses_wallclock_hello", test_vtime_refuses_wallclock_hello),

@@ -143,6 +143,9 @@ class Behaviour:
     def on_sniff(self, result):
         pass
 
+    def on_text(self, text):
+        pass
+
     def start(self):
         pass
 
@@ -170,6 +173,8 @@ class Behaviour:
                 self.on_verdict(*fr[1:])
             elif fr[0] == "xd":
                 self.on_sniff(fr[1])
+            elif fr[0] == "xL":
+                self.on_text(fr[1])
             else:
                 self.on_frame(*fr)
         # Like the port: timers due at t fire after the frames, by deadline then name.
@@ -329,6 +334,9 @@ class Driver:
             self.nodes[nid].rx.append((t, "xv", {"frame_id": frame_id, "ok": ok, "cause": cause,
                                                  "rx_dbm": rx_dbm, "sinr_db": sinr}))
             return ("xv", frame_id, ok, cause)
+        if msg[:2] == b"xL":
+            self.nodes[nid].rx.append((t, "xL", msg[2:]))
+            return ("xL", msg[2:])
         if msg[:2] != b"xx":
             raise TestError(f"node {nid}: expected a frame, got {msg[:2]!r}")
         hdr = frame_unpack(msg)

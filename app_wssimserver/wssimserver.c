@@ -2067,14 +2067,17 @@ static int vt_wake(struct ctxt *ctxt, int node, uint64_t t)
 
 static void vt_log_head(void)
 {
+    static const char *const kinds[] = {
+        [VT_EV_DEADLINE] = "deadline", [VT_EV_FRAME] = "frame", [VT_EV_VERDICT] = "verdict",
+        [VT_EV_SNIFF] = "sniff", [VT_EV_CTL] = "control",
+    };
     size_t i, n = vt_heap_len < 10 ? vt_heap_len : 10;
 
     WARN("queue head (%zu events):", vt_heap_len);
     // The heap array is not sorted; its first entries are a good sample.
     for (i = 0; i < n; i++)
         WARN("  t=%llu us node=%d seq=%llu %s%s", (unsigned long long)vt_heap[i].t, vt_heap[i].node,
-             (unsigned long long)vt_heap[i].seq,
-             vt_heap[i].kind == VT_EV_FRAME ? "frame" : vt_heap[i].kind == VT_EV_VERDICT ? "verdict" : "deadline",
+             (unsigned long long)vt_heap[i].seq, kinds[vt_heap[i].kind],
              vt_stale(&vt_heap[i]) ? " (stale)" : "");
 }
 
