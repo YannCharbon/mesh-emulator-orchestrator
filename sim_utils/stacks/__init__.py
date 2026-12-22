@@ -32,6 +32,52 @@ DEFAULT = 'wisun'
 ENV = 'WSSIM_STACKS'
 
 
+# What an adapter may use of its driver (self.d, scenario.Driver): these names
+# keep their meaning while API is 1; any other may change without notice.
+# vtime/test_stacks.py checks that the driver has them all, and that the
+# built-in stack and the test stack use no other.
+DRIVER = {
+    # the run
+    'run': 'the reader of the nodes\' lines (runlog.Run; init() may replace it)',
+    'dir': 'the run directory',
+    'programs': 'node -> its command line',
+    'now': 'the virtual time, s',
+    'run_until': 'run_until(t): advance the virtual time and read the lines',
+    'node': 'node(ids, text, ask=False, soft=False): send a command to nodes',
+    'seq': 'the sequence number of the last command',
+    'soft_errors': 'sequence number -> the reason a soft command was refused',
+    'note': 'note(text, kind="note", **fields): a line of scenario.log and an event',
+    'pending': '[(t, description, function)]: what is to be done later',
+    # settings
+    'drain': 'the time allowed to packets under way, s (init() may set it)',
+    'window_s': 'the length of a row of the series, s',
+    'min_node_samples': 'the packets a node needs for a value of its own',
+    # nodes and links
+    'select': 'select(sel, why_prefix=""): the nodes of a selection, and why',
+    'last_sel': 'what the last selection recorded',
+    'labels': 'label -> nodes',
+    'killed': 'the nodes switched off now',
+    'off': 'node -> [[t_off, t_on or None]]',
+    'was_off': 'was_off(n, t_from, t_to)',
+    'restart_times': 'node -> the times it was started again',
+    'neighbors': 'neighbors(n): neighbour -> level, dBm, of the weaker direction of their link',
+    'reachable': 'reachable(failed): the nodes with a path to node 0, over good links and over any',
+    'cut': 'the (src, dst) links cut now',
+    # the load
+    'load': 'the load in force (its rate, members, flows), or None',
+    'load_args': 'the arguments of the nodes\' load command (load_args())',
+    'step': 'the tag of the load step',
+    # metrics and disruptions
+    'base_metrics': 'base_metrics(t_from, t_to, t_eval, sets, ...): the core\'s metrics of a window',
+    'per_node': 'per_node(t_from, t_to, t_eval, sets, ...): the values per node of a window',
+    'rank_sent': 'node -> packets sent, of a ranking by a packet metric (rank_nodes() sets it)',
+    'open_disruptions': 'open_disruptions(): the disruptions not repaired yet',
+    'last_track': 'the time of the last poll of the open disruptions (track() sets it)',
+    'track': 'track(refreshed=False): one poll of the open disruptions',
+    'finalize': 'finalize(d, at_end=False): close a disruption',
+}
+
+
 class _NotMine:
     """A hook's answer: not this stack's item (the driver goes on)."""
     def __repr__(self):
@@ -114,7 +160,7 @@ class Stack:
 
 
 class Adapter:
-    """The hooks of one run. self.d is the scenario driver (scenario.Driver).
+    """The hooks of one run. self.d is the scenario driver (scenario.Driver); DRIVER lists what of it a stack may use.
     Defaults: those of a stack without anything of its own."""
     nodes_word = 'nodes'            # the nodes in the driver's notes
     depth_word = 'hop count'        # a node's depth in the driver's notes

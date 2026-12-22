@@ -449,9 +449,10 @@ Field schemas are those of `--schema` (`type`, `title`, `description`, `x-unit`,
 | `checks(doc, errs, topology)` | extra checks of a file of the stack |
 | `action_check(a, path, errs)`, `phase_check(p, path, errs)` | checks of the fields and actions it added, in a file of any stack |
 | `summary(ph, m, row)` | its figures in a phase's row of the result's summary |
+| `summary_queues(ph, m, row)`, `summary_packets(ph, m, row)` | the queue and MAC figures and the packet figures of that row (default: as for Wi-SUN) |
 | `adapter(driver)` | the run's adapter |
 
-**`Adapter`** (one per run; `self.d` is the driver): the hooks where the stacks differ.
+**`Adapter`** (one per run; `self.d` is the driver): the hooks where the stacks differ. The names of the driver that a stack may use are listed, with their meaning, in `stacks.DRIVER`; they stay while `API` is 1, and any other name may change without notice.
 
 | Hook | When the driver calls it |
 | --- | --- |
@@ -464,10 +465,16 @@ Field schemas are those of `--schema` (`type`, `title`, `description`, `x-unit`,
 | `node_off(n)`, `node_on(n)`, `restart_cmdline(n, cmdline)` | a node switched off, started again; the command line of a fresh instance |
 | `window_metrics(..., step)`, `metric_value(m, name, top, sub)`, `net_sets`, `cond_sets(c)` | the metrics of a window (the core's sets come from `d.base_metrics`), the value of its own metrics, the sets that need fresh lines |
 | `core_metrics(m, t_from, t_to, t_eval, sets)` | the core's traffic, queue and mesh metrics that `d.base_metrics` adds to a window's metrics `m` (default: as Wi-SUN measures them, `stacks/wisun.py`) |
+| `core_value(m, top, sub, flow, hop)`, `mesh_sets` | the value of a packet, queue, MAC or mesh metric from a window's metrics; the sets that `formed`, `node_event` and `repaired` need |
+| `node_values(pn, t_from, t_to, t_eval, sets)`, `rank_nodes(rank_by, w)` | the packet and queue values per node of a window; those that rank the nodes of a selection |
+| `load_members(nodes)`, `load_args(load, rate, interval, members, everyone)`, `load_set(n)`, `load_stop()` | the load: the chosen nodes that take part; the arguments of the nodes' command; the command to every node, or to node `n` started again; its end |
+| `leave(nodes)`, `rejoin(nodes)` | the action `leave`: the nodes out of the network, and back |
 | `condition(kind, c, ref_t, ctx)`, `cond_formed(c, ctx)`, `cond_event(c, ref_t, ctx)`, `repaired_detail(d, ok, n, c)` | its own conditions; the shared ones; `c` has the declared default of every field it leaves out (`flow` excepted: up, else the first one running) |
 | `track(refreshed)`, `finalize(d, at_end)` | the poll of the open disruptions; the close of one |
 | `late_start_not_met` | a start condition that timed out leaves its step `not_met` (Wi-SUN: `completed`) |
 | `phase_end(p, rec)`, `result(record)` | its additions to a phase's record and to the result |
+
+The hooks for the core's metrics, the load, `leave` and the summary do by default what the Wi-SUN nodes need (functions of the same names in `stacks/wisun.py`), so a stack written before them behaves as before.
 
 A hook that is not the stack's item answers `stacks.NotMine`, and the driver goes on. `record["stack"]` is written for a plugin's run only (absent for Wi-SUN, as before). `sim_utils/mop_log.py` reads the logs of radio-interface clients (`if<i>.log`, `if<i>.r<k>.log`: instances, `MOP1` reports, `CTL1` answers); a plugin's reader subclasses it for its own lines.
 

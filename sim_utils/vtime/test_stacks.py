@@ -14,7 +14,8 @@ A stack plugin's own tests live with the plugin.
 usage: test_stacks.py <scratch dir> [<bindir (a virtual-time build)>]
        (scratch dir default: $TMPDIR; files go to <dir>/test_stacks, removed at the end)
 """
-import glob, importlib, json, os, shutil, subprocess, sys
+import ast, glob, importlib, json, os, shutil, subprocess, sys, tempfile
+from unittest import mock
 
 os.environ.pop('WSSIM_STACKS', None)        # this process: the core alone
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -287,6 +288,35 @@ def test_live(scratch, bindir):
     check(any(e['text'] == 'tick: started' for e in r['events']), 'live: a plugin\'s action without nodes')
 
 
+def driver_names(path):
+    """The names a stack's module uses of its driver: of self.d, of a variable set to it, of a module function's first
+    parameter dr or self."""
+    out = set()
+    tree = ast.parse(open(path).read())
+    functions = [(f, True) for f in tree.body if isinstance(f, ast.FunctionDef)]
+    functions += [(f, False) for c in tree.body if isinstance(c, ast.ClassDef) for f in c.body if isinstance(f, ast.FunctionDef)]
+    for f, plain in functions:
+        def of(e, names=()):
+            return (isinstance(e, ast.Attribute) and e.attr == 'd' and isinstance(e.value, ast.Name) and e.value.id == 'self'
+                    or isinstance(e, ast.Name) and e.id in names)
+        names = {a.arg for a in f.args.args[:1] if plain and a.arg in ('dr', 'self')}
+        names |= {t.id for x in ast.walk(f) if isinstance(x, ast.Assign) and of(x.value) for t in x.targets if isinstance(t, ast.Name)}
+        out |= {x.attr for x in ast.walk(f) if isinstance(x, ast.Attribute) and of(x.value, names)}
+    return out
+
+
+def test_driver_names():
+    with tempfile.TemporaryDirectory() as d, mock.patch.object(scenario.socket, 'socket'):
+        dr = scenario.Driver('none', d, {'format': F, 'phases': [{'name': 'a'}]})
+    lacks = [n for n in stacks.DRIVER if not hasattr(dr, n)]
+    check(not lacks, f'driver: it has the {len(stacks.DRIVER)} names declared for the stacks {lacks}')
+    for name, path in (('Wi-SUN', os.path.join(SIM, 'stacks', 'wisun.py')),
+                       ('the test stack', os.path.join(TEST_STACK, 'wssim_stack_echo.py'))):
+        used = driver_names(path)
+        check(len(used) >= 5 and used <= set(stacks.DRIVER), f'driver: {name} uses {len(used)} names, all declared '
+              f'{sorted(used - set(stacks.DRIVER))}')
+
+
 def test_shared_classes():
     """The driver runs as the program; a stack module's exceptions must be its own classes."""
     code = ('import runpy, sys; sys.path.insert(0, sys.argv[1]); import scenario_base as b\n'
@@ -308,6 +338,7 @@ def main():
     os.makedirs(scratch)
     test_core()
     test_shared_classes()
+    test_driver_names()
     test_model()
     test_same_as_main()
     w = test_catalog()
