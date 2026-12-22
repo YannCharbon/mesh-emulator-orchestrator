@@ -1,0 +1,18 @@
+[
+{"name": "nonreg_dag_simple", "command": ["env", "JOBS=2", "{SIM}/migration/nonreg_dag_simple.sh", "{BIN}", "{WORK}", "{REFERENCE}", "{DIR}"], "needs": ["reference"], "runs": 2, "seconds": 32, "timing": false},
+{"name": "server_compare", "command": ["env", "-u", "ONLY", "-u", "EXPECTED", "-u", "MASK_SOURCE_LINES", "JOBS=2", "OUT={DIR}", "{V}/server_compare.sh", "compare", "{BIN}", "{GOLDEN}"], "needs": ["golden"], "runs": 2, "seconds": 60, "timing": false},
+{"name": "golden_interface", "command": ["python3", "{V}/test_golden.py", "interface", "{BIN}/wssimserver"], "needs": [], "runs": 1, "seconds": 1, "timing": false},
+{"name": "golden_report", "command": ["python3", "{V}/test_golden.py", "report", "{BIN}", "{WORK}", "{DIR}"], "needs": [], "runs": 1, "seconds": 4, "timing": false},
+{"name": "determinism", "command": ["env", "TUN=none", "{V}/determinism.sh", "{BIN}", "{WORK}", "{DIR}", "300", "1"], "needs": [], "runs": 1, "seconds": 6, "timing": false},
+{"name": "lfn_suite", "command": ["env", "KEEP=0", "JOBS=12", "{V}/lfn_suite.sh", "quick", "{BIN}", "{WORK}", "{DIR}"], "needs": [], "runs": 12, "seconds": 93, "timing": false},
+{"name": "test_report", "command": ["python3", "{V}/test_report.py", "{DIR}"], "needs": [], "runs": 1, "seconds": 1, "timing": false},
+{"name": "test_report_schema", "command": ["python3", "{V}/test_report_schema.py"], "needs": [], "runs": 1, "seconds": 1, "timing": false},
+{"name": "test_stacks", "command": ["python3", "{V}/test_stacks.py", "{DIR}", "{BIN}"], "needs": [], "runs": 1, "seconds": 6, "timing": false},
+{"name": "test_scenario", "command": ["{V}/test_scenario.sh", "{BIN}", "{WORK}", "{DIR}"], "needs": [], "runs": 1, "seconds": 86, "timing": false},
+{"name": "test_records", "command": ["python3", "{V}/test_records.py", "{BIN}", "{WORK}", "{DIR}"], "needs": [], "runs": 1, "seconds": 12, "timing": true},
+{"name": "test_retry_lockstep", "command": ["{V}/test_retry_lockstep.sh", "{BIN}", "{WORK}", "{DIR}"], "needs": [], "runs": 1, "seconds": 3, "timing": false},
+{"name": "test_ref_client", "command": ["python3", "{RADIO_IF}/test_ref_client.py", "{BIN}/wssimserver", "--logdir", "{DIR}"], "needs": ["dir"], "runs": 1, "seconds": 4, "timing": true},
+{"name": "test_mixed", "command": ["{RADIO_IF}/test_mixed.sh", "{BIN}", "{WORK}", "{DIR}"], "needs": [], "runs": 1, "seconds": 12, "timing": false},
+{"name": "test_conductor", "command": ["python3", "{V}/test_conductor.py", "{BIN}/wssimserver", "--sock", "/tmp/check_all_{PID}.sock", "--logdir", "{DIR}"], "needs": ["dir"], "runs": 1, "seconds": 24, "timing": true},
+{"name": "test_power", "command": ["python3", "{V}/test_power.py", "{BIN}/wssimserver", "{DIR}"], "needs": ["dir"], "runs": 1, "seconds": 2, "timing": true}
+]
