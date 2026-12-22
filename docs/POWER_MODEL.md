@@ -1,6 +1,6 @@
 # Power model (EM2): design for implementers
 
-**Domain: internal.** The emulator gives the power consumption a real device would have, with every state recorded. Plan and scope: the root repo's `documents/pre-study/investigation/Idle_Sleep_Study.md` §5.1 and §8, and `STATUS.md` EM2. This note fixes the design and covers **part 1** (§8.5 step 1): FFN routers as they are today, in virtual time ([VIRTUAL_TIME.md](VIRTUAL_TIME.md)).
+**Domain: internal.** The emulator gives the power consumption a real device would have, with every state recorded. This note fixes the design and covers **part 1** (§8.5 step 1): FFN routers as they are today, in virtual time ([VIRTUAL_TIME.md](VIRTUAL_TIME.md)).
 
 Paths: `NGS` = `nanostack-generic-standalone/`; others are in this repo.
 
@@ -284,7 +284,7 @@ Status on 2026-11-04.
 
 ## 12. Calibration against HW5 (2026-10-28)
 
-HW5 measured our FAN 1.0 firmware on an FG25 kit with the BRD4001A's energy monitor (AEM) and firmware counters: the root repo's `documents/pre-study/investigation/HW5_BlackBox_Phase1_Results.md` (below "HW5 §x"). Setup: a border router and one router, side by side, idle, EU mode 1a (2-FSK 50 kbit/s), 69 channels, +10 dBm, 3.33 V, 10 windows of 30 s per role, 77–381 s after the router joined. AEM averages: **router 9.77 mA, border router 11.32 mA**.
+HW5, a series of measurements on the kits, measured our FAN 1.0 firmware on an FG25 kit with the BRD4001A's energy monitor (AEM) and firmware counters. "HW5 §x" below is the section of its report, which is not published; the figures used are given here. Setup: a border router and one router, side by side, idle, EU mode 1a (2-FSK 50 kbit/s), 69 channels, +10 dBm, 3.33 V, 10 windows of 30 s per role, 77–381 s after the router joined. AEM averages: **router 9.77 mA, border router 11.32 mA**.
 
 Runs below: `wssimserver` with this change; `wsbrd-inproc` and `wsnode-inproc` from `build-vt` at `db1a881` (the stack at `127d991`), copied before the runs, so no later working-tree change is in them. Seeds 1–10, `SETARCH=1`, campaigns on `tunvt*`.
 
@@ -466,7 +466,7 @@ Measured on our LFN firmware (`nanostack-efr32fg25-freertos` README, "LFN EM2 fl
 | Key | `efr32fg25-soc.ini` (FFN, HW5) | `efr32fg25-lfn.ini` (our LFN) | Measured |
 | --- | --- | --- | --- |
 | `radio.listen_ma`, `receive_ma`, `cca_ma` | 6.0 | 4.13 (4.32 since 2026-11-05, §12.9) | RX plateau of a listening window 6.16–6.38 mA chip total (mean 6.27) − EM1 2.145; an FFN's is 8.1 mA (MCU in EM1 at 97.5 MHz) |
-| `radio.tx_ma` at +10 dBm | 35.75 (`@3`: 35.29) | 33.26 | TX plateau 35.4 mA chip total (2 frames; 608 µC is the median charge of a wake that contained a transmission, with its CCA, set-up and the RX for the ACK: 12.4 ms of TX, most probably two frames; the formula of the root repo's `LFN_Capabilities_and_Power.md` gives about 292 µC per frame with the constants of §12.9) − 2.145; other levels scaled by 0.9425 [I] |
+| `radio.tx_ma` at +10 dBm | 35.75 (`@3`: 35.29) | 33.26 | TX plateau 35.4 mA chip total (2 frames; 608 µC is the median charge of a wake that contained a transmission, with its CCA, set-up and the RX for the ACK: 12.4 ms of TX, most probably two frames; the LFN power formula (`sim_utils/vtime/lfn_power_formula.py`) gives about 292 µC per frame with the constants of §12.9) − 2.145; other levels scaled by 0.9425 [I] |
 | `mcu.deep_sleep_ma` | 0.0070 | 0.0070 | above |
 | `mcu.deep_wake_us`, `deep_wake_ma` | datasheet | 260 µs, 0.73 mA | set-up of a listening wake, first sample above 0.2 mA to the RX plateau: 0.26 ms, 0.19 µC above the floor (kit 440290182; 0.4 ms, 0.5 µC on 440235509) |
 | `radio_transitions` `listen_off` | — | 90 µs, 0.78 mA (1000 µs, 6.56 mA since 2026-11-05, §12.9) | teardown, RX plateau to the last sample above 0.2 mA: 0.09 ms, 0.07 µC (0.2 ms, 0.3 µC on 440235509) |
@@ -498,7 +498,7 @@ Above a listen interval of about 10 s, the LFN broadcast slots (every 10 s), the
 
 ### 12.9 Cost of an LFN window, measured window by window (2026-11-05)
 
-The kits drew about 4 µA more than the LFN power formula (root repo `LFN_Capabilities_and_Power.md` §5), which shares this profile's constants. AEM dumps at 100 kHz on kit 440290182 (stack `443185c` + `1ee1481` and stack `8ca400e`, default LFN settings, EU mode 3; firmware README, "LFN current against the power formula") split the current window by window. The windows open, widen (5 ppm once the rate is measured, 50 ppm before) and close as the stack intends; the difference is in the cost of each window:
+The kits drew about 4 µA more than the LFN power formula (`sim_utils/vtime/lfn_power_formula.py`), which shares this profile's constants. AEM dumps at 100 kHz on kit 440290182 (stack `443185c` + `1ee1481` and stack `8ca400e`, default LFN settings, EU mode 3; firmware README, "LFN current against the power formula") split the current window by window. The windows open, widen (5 ppm once the rate is measured, 50 ppm before) and close as the stack intends; the difference is in the cost of each window:
 
 - **RX plateau:** median 6.465 mA chip total over 105 windows (6.15 mA on kit 440235509), against 6.275 mA in the profile.
 - **Fixed cost per window:** a window costs 6.465 mA × (*W* + 2*w*) + 7.2–7.5 µC, against 0.86 µC in the ledger (set-up 0.19 µC, teardown 0.07 µC, cycles). The wake from EM2 (0.33 ms, 0.37 µC), 0.37 ms of CPU at 4.4 mA before the radio starts (1.65 µC), the radio on 0.40 ms longer than the window (2.6 µC), the CPU active during about 1.1 ms of the radio time (+2.5 µC) and the teardown (0.11 µC). The stack's own work in such a wake is about 15 000 cycles (0.16 ms, DWT counters), so most of that CPU time is outside the stack (RAIL, the power manager, interrupts) and is not modelled as cycles.
@@ -507,11 +507,11 @@ The kits drew about 4 µA more than the LFN power formula (root repo `LFN_Capabi
 
 **Effect** (`sim_utils/vtime/lfn_power_campaign.sh`, 21 runs, all passed): an empty window costs 41.1–41.4 µC in the ledger (33.7–33.9 µC before), a sync window 43.3 µC, one uplink frame 294 µC (287 µC). The idle Test LFN draws 19.44–19.50 µA (17.20–17.26 µA before), Balanced 9.35–9.39 µA, Eco 11.18–11.24 µA; `lfn_power_formula.py`, with *I_w* = 6.465 mA and *Q_fix* = 7.35 µC, matches every case within −0.8 … +1.5 % idle and −5.5 … +1.5 % with traffic (as before, the traffic cases deviate most).
 
-**Not in the profile** (kit terms the emulated stack does not produce, or charges less): the processing after a received sync frame (3.5 µC in the window and a 4.2 µC wake 24 ms later, against about 2 µC in the ledger) and short wakes every 1.02 s on the kits (0.09 µC each, 0.09 µA). The short wakes every 20 s and some more on the kits (5.8 µC, about 0.4 µA; in both stacks) are the stack's housekeeping, which the emulated stack has too (§15: the neighbour and destination cache collection every 20 s, the blacklist purge, MLD's query timer; 0.073 per s): the ledger charges them 0.70 µC each, about 0.37 µA less than the kits. Since §15.2 the stack skips them; one wake a minute is left (the PAE frame-counter check), 0.10 µA on the kits. `mcu.wake_charge_uc` is not raised for them because it also applies to window wakes, whose cost is calibrated above. Together about 0.5 µA on the kits (root repo `LFN_Capabilities_and_Power.md` §6.4).
+**Not in the profile** (kit terms the emulated stack does not produce, or charges less): the processing after a received sync frame (3.5 µC in the window and a 4.2 µC wake 24 ms later, against about 2 µC in the ledger) and short wakes every 1.02 s on the kits (0.09 µC each, 0.09 µA). The short wakes every 20 s and some more on the kits (5.8 µC, about 0.4 µA; in both stacks) are the stack's housekeeping, which the emulated stack has too (§15: the neighbour and destination cache collection every 20 s, the blacklist purge, MLD's query timer; 0.073 per s): the ledger charges them 0.70 µC each, about 0.37 µA less than the kits. Since §15.2 the stack skips them; one wake a minute is left (the PAE frame-counter check), 0.10 µA on the kits. `mcu.wake_charge_uc` is not raised for them because it also applies to window wakes, whose cost is calibrated above. Together about 0.5 µA on the kits.
 
 ### 12.10 RAILtest on the kits: TX levels, receiving, transitions, MCU states (2026-11-12)
 
-Source: the firmware repo's `docs/RADIO_TIMING_POWER_RESULTS.md` §6 (EM5): RAILtest, EU mode 3, 3.32 V, AEM at 100 kHz on kit 440290182 and 10 kHz on 440235509 (the two agree within 3 % on every radio increment); raw data in `/home/yann/kit-runs/2026-11-12_em5_timing_power/`.
+Source: the firmware repo's `docs/RADIO_TIMING_POWER_RESULTS.md` §6 (EM5): RAILtest, EU mode 3, 3.32 V, AEM at 100 kHz on kit 440290182 and 10 kHz on 440235509 (the two agree within 3 % on every radio increment); raw data not published.
 
 | Measured (kit 440290182, chip total) | Value |
 | --- | --- |
@@ -726,7 +726,7 @@ Same conditions as §14 (FG25 profile, mode 3 values, +10 dBm, −50 dBm link, l
 | Idle, `lfn_bc_sync_only = true` | 3 seeds × 3600 s | 19.5–19.8 µA | 0.6 |
 | UDP test traffic (§14) | 10 seeds × 1800 s | 56.3–64.5 µA | 1.8 |
 
-Idle, seed 1 (24.4 µA): radio listening 13.5 µA (0.22 % of the time), MCU sleep 4.9 µA, deep-sleep floor 4.6 µA, the rest under 0.5 µA each. Before stage 4 the idle LFN drew 16.5 µA (§16): it had no broadcast windows and got one unicast LPC per sync period. Silicon Labs' LFN, measured on the kits with its Test profile (same intervals), drew 49 µA (root repo, `HW5_BlackBox_Phase1_Results.md`); the two are not directly comparable, since its windows are longer (4.3 ms at the minimum) and its floor is 11.9 µA.
+Idle, seed 1 (24.4 µA): radio listening 13.5 µA (0.22 % of the time), MCU sleep 4.9 µA, deep-sleep floor 4.6 µA, the rest under 0.5 µA each. Before stage 4 the idle LFN drew 16.5 µA (§16): it had no broadcast windows and got one unicast LPC per sync period. Silicon Labs' LFN, measured on the kits with its Test profile (same intervals), drew 49 µA (HW5, §12); the two are not directly comparable, since its windows are longer (4.3 ms at the minimum) and its floor is 11.9 µA.
 
 Drift does not change the current: once the LFN has measured its clock rate against the parent's (one sync period after the first sync from a broadcast slot), the sync error stays at 0–1 µs, and the widening depends on the time since the last sync, not on the drift.
 

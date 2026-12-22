@@ -14,8 +14,7 @@
 > this repo uses its POSIX port's run loop and offers in-process nodes
 > (`wsnode-inproc`, `wsbrd-inproc`); see the stack's `docs/ARCHITECTURE.md`.
 >
-> Status (2026-11-09), tracked in `documents/pre-study/STATUS.md` of
-> [`mesh-emulator-rework`](https://github.com/YannCharbon/mesh-emulator-rework):
+> Status (2026-11-09):
 >
 > - **Node IDs, frames, losses** (EM1): IDs from the MAC, any start order, a
 >   seeded loss generator per node, a clean shutdown ("Node IDs, frames and

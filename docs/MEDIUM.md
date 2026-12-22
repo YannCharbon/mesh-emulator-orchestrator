@@ -1,6 +1,6 @@
 # Central radio medium (EM4): design for implementers
 
-Plan and rationale: the root repo's `documents/pre-study/investigation/Investigation_Nanostack_Emulator.md` §5 (P2, "Target architecture") and `STATUS.md` EM4. This note fixes the interfaces of the MVP so that the server side and the radio side can be built in parallel. Scope: **virtual time only** (`wssimserver --vtime`, in-process nodes on the simulation port), where it is the default since the gate passed (§8). Wall-clock mode and the split programs keep the per-radio behaviour. The default settings of the medium are the `calibrated` preset; §14 lists the presets and what each one turns on.
+This note fixes the interfaces of the MVP so that the server side and the radio side can be built in parallel. Scope: **virtual time only** (`wssimserver --vtime`, in-process nodes on the simulation port), where it is the default since the gate passed (§8). Wall-clock mode and the split programs keep the per-radio behaviour. The default settings of the medium are the `calibrated` preset; §14 lists the presets and what each one turns on.
 
 ## 1. What changes
 
@@ -38,7 +38,7 @@ All powers in dBm at the receiver's antenna; sums are done in mW.
 
 ### 2.1 Calibration on the FG25 kits (EM5)
 
-Source: the firmware repo's `docs/COCHANNEL_RESULTS.md` (three EFR32FG25 kits, BRD4271A, RAILtest 2.19.3, EU mode 3 and mode 1a, 2026-11-09; raw data in `~/kit-runs/2026-11-09_cochannel/`). A frame takes the **profile** of its data rate: 50 kbit/s the mode-1a values (also mode 1b), 150 kbit/s the mode-3 values, any other rate `other` (the mode-3 values, not measured). A profile is a set of user settings: `--medium-model` gives the base, and each option below, with an optional PHY prefix (`1a:`, `1b:` (= 1a), `3:`, `other:`; without one, every profile), sets one value over it, in the order given. The server prints the profiles at the start (`medium: PHY 3: ...`).
+Source: the firmware repo's `docs/COCHANNEL_RESULTS.md` (three EFR32FG25 kits, BRD4271A, RAILtest 2.19.3, EU mode 3 and mode 1a, 2026-11-09; raw data not published). A frame takes the **profile** of its data rate: 50 kbit/s the mode-1a values (also mode 1b), 150 kbit/s the mode-3 values, any other rate `other` (the mode-3 values, not measured). A profile is a set of user settings: `--medium-model` gives the base, and each option below, with an optional PHY prefix (`1a:`, `1b:` (= 1a), `3:`, `other:`; without one, every profile), sets one value over it, in the order given. The server prints the profiles at the start (`medium: PHY 3: ...`).
 
 | Setting (option) | Mode 3 (150 kbit/s) | Mode 1a (50 kbit/s) | Source |
 | --- | --- | --- | --- |
@@ -241,7 +241,7 @@ All in `app_wssimserver/sim_proto.h`, central mode only (the legacy medium drops
 
 ### 10.5 Settings and defaults
 
-All are user settings. The FG25 datasheet gives no preamble-detection figure (no detection time, probability or threshold; root repo `documents/pre-study/datasheets/efr32fg25-datasheet.pdf`, Rev. 1.2, §4.9.5). Since 2026-11-12 the dwell, margin, settling time and curve are the kits' (EM5: firmware repo `docs/RADIO_TIMING_POWER_RESULTS.md` §4, RAILtest on BRD4271A kits, EU mode 3; raw data in `~/kit-runs/2026-11-12_em5_sniff/`). With them the model detects a preamble 272 µs after the receiver is on (measured 252–293 µs, median 270, 254 cycles) and 47 µs after a preamble starts when the receiver was already on (measured 7–61 µs, median 47 µs, in clusters near 20, 35 and 48 µs; 29 cycles), and acquires a frame if the receiver was on at least 418 µs before the preamble's end (measured: 100 % at 423 µs and more, 3 of 18 at 413 µs, 0 % at 398 µs and less). **Runs that sniff give other results than before** (later and fewer detections of short windows, no lock in the last 38 bits of a SHR); `--sniff-dwell-bits=16 --sniff-margin-bits=0 --sniff-settle-us=0 --sniff-curve=ber:16` gives the earlier model.
+All are user settings. The FG25 datasheet gives no preamble-detection figure (no detection time, probability or threshold; EFR32FG25 datasheet Rev. 1.2, §4.9.5). Since 2026-11-12 the dwell, margin, settling time and curve are the kits' (EM5: firmware repo `docs/RADIO_TIMING_POWER_RESULTS.md` §4, RAILtest on BRD4271A kits, EU mode 3; raw data not published). With them the model detects a preamble 272 µs after the receiver is on (measured 252–293 µs, median 270, 254 cycles) and 47 µs after a preamble starts when the receiver was already on (measured 7–61 µs, median 47 µs, in clusters near 20, 35 and 48 µs; 29 cycles), and acquires a frame if the receiver was on at least 418 µs before the preamble's end (measured: 100 % at 423 µs and more, 3 of 18 at 413 µs, 0 % at 398 µs and less). **Runs that sniff give other results than before** (later and fewer detections of short windows, no lock in the last 38 bits of a SHR); `--sniff-dwell-bits=16 --sniff-margin-bits=0 --sniff-settle-us=0 --sniff-curve=ber:16` gives the earlier model.
 
 | Option | Default | Source or reason |
 | --- | --- | --- |
@@ -563,7 +563,7 @@ The descriptions are a maintained table (`app_wssimserver/sim_describe.c`). Befo
 
 ## 12. Link variation and the layered loss model
 
-Root repo `documents/pre-study/investigation/Investigation_Nanostack_Emulator.md` §5, "Formalising the loss model", splits the radio's empirical curve (§2) into physical layers. This section implements layers 2, 3 and 5 and a burst process, in `app_wssimserver/sim_channel.c`. The default preset (`calibrated`, §14) turns on the layered receiver curve with its fading (§12.3); slow shadowing and bursts stay off (the `realistic` preset adds an illustrative shadowing). With the `basic` preset every option is off and every output is byte-identical to the medium without this module (§12.8).
+The radio's empirical curve (§2) can be split into physical layers. This section implements layers 2, 3 and 5 and a burst process, in `app_wssimserver/sim_channel.c`. The default preset (`calibrated`, §14) turns on the layered receiver curve with its fading (§12.3); slow shadowing and bursts stay off (the `realistic` preset adds an illustrative shadowing). With the `basic` preset every option is off and every output is byte-identical to the medium without this module (§12.8).
 
 | Layer | What | Where |
 | --- | --- | --- |

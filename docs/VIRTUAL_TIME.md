@@ -1,6 +1,6 @@
 # Virtual time (EM3): design for implementers
 
-Plan and rationale: the root repo's `documents/pre-study/investigation/Virtual_Time_Study.md` (§4–§6) and `STATUS.md` EM3. This note fixes the interfaces of steps 0 and 1 so they can be built in parallel. Scope of step 1: **in-process nodes only** (`wsnode-inproc`, `wsbrd-inproc`), batch mode, one node at a time.
+This note fixes the interfaces of steps 0 and 1 so they can be built in parallel. Scope of step 1: **in-process nodes only** (`wsnode-inproc`, `wsbrd-inproc`), batch mode, one node at a time.
 
 ## 1. Pieces and where they live
 
