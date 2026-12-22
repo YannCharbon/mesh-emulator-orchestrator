@@ -1376,7 +1376,7 @@ def _fmt(v, nd=1):
 def summarize(rec):
     """The outcome of a scenario in a few figures (report.json "scenario.summary")."""
     out = {'status': rec.get('status'), 'phases': []}
-    stack = stacks.get(rec.get('stack', stacks.DEFAULT))
+    stack = stacks.get(rec.get('stack', stacks.DEFAULT)) or stacks.Stack()     # (not installed: the defaults)
     for ph in rec['phases']:
         row = {'name': ph['name'], 'start_s': ph.get('start', {}).get('t_s'), 'end_s': ph.get('end', {}).get('t_s'),
                'start_detail': ph.get('start', {}).get('detail'), 'start_timeout': ph.get('start', {}).get('timeout'),
@@ -1384,22 +1384,14 @@ def summarize(rec):
                'skip_reason': ph.get('skip_reason'), 'step': ph.get('step'), 'step_name': ph.get('step_name'),
                'title': ph.get('title')}
         m = ph.get('metrics') or {}
-        row['retries'] = (m.get('queues') or {}).get('retries')
-        row['retries_per_frame'] = _fmt((m.get('queues') or {}).get('retries_per_frame'), 4)
+        stack.summary_queues(ph, m, row)
         row['collisions'] = (m.get('medium') or {}).get('collisions')
         row['worst'] = m.get('worst')
         chosen = [x for a in ph.get('actions') or [] for x in (a.get('chosen') or [])]
         if chosen:
             row['chosen'] = chosen
             row['rank_by'] = next((a.get('rank_by') for a in ph['actions'] if a.get('rank_by')), None)
-        f = (m.get('flows') or {}).get('up') or next(iter((m.get('flows') or {}).values()), None)
-        if f:
-            row['pdr'] = _fmt(f.get('pdr'), 4)
-            row['loss'] = None if f.get('pdr') is None else _fmt(1 - f['pdr'], 4)
-            row['rtt_ms'] = {k: _fmt(f['rtt_ms'].get(k)) for k in ('n', 'mean', 'p95', 'max')} if f['rtt_ms']['n'] else None
-            row['rtt_ms_by_hops'] = {h: {'n': s['n'], 'mean': _fmt(s.get('mean')), 'p95': _fmt(s.get('p95'))}
-                                     for h, s in f['rtt_ms_by_hops'].items()}
-            row['offered_pps'] = _fmt(f.get('offered_pps'), 3)
+        stack.summary_packets(ph, m, row)
         if 'capacity' in ph:
             row['capacity'] = ph['capacity']
         if ph.get('disruptions'):
@@ -1409,8 +1401,7 @@ def summarize(rec):
                                                          'packets_during_repair', 'packets_of_cut_off_routers',
                                                          'marginal_repaired_s')}
                                   for d in ph['disruptions']]
-        if stack is not None:
-            stack.summary(ph, m, row)       # the stack's own figures
+        stack.summary(ph, m, row)           # the stack's own figures
         if (m.get('power') or {}).get('avg_ma') is not None:
             row['power_avg_ma'] = _fmt(m['power']['avg_ma'], 4)
         out['phases'].append(row)

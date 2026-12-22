@@ -369,6 +369,29 @@ def parent_changes(self, t_from, t_to):
     return seen
 
 
+# The figures of a phase's row of the result's summary (stacks.Stack)
+
+def _fmt(v, nd=1):
+    return None if v is None else round(v, nd)
+
+
+def summary_queues(m, row):
+    q = m.get('queues') or {}
+    row['retries'] = q.get('retries')
+    row['retries_per_frame'] = _fmt(q.get('retries_per_frame'), 4)
+
+
+def summary_packets(m, row):
+    f = (m.get('flows') or {}).get('up') or next(iter((m.get('flows') or {}).values()), None)
+    if f:
+        row['pdr'] = _fmt(f.get('pdr'), 4)
+        row['loss'] = None if f.get('pdr') is None else _fmt(1 - f['pdr'], 4)
+        row['rtt_ms'] = {k: _fmt(f['rtt_ms'].get(k)) for k in ('n', 'mean', 'p95', 'max')} if f['rtt_ms']['n'] else None
+        row['rtt_ms_by_hops'] = {h: {'n': s['n'], 'mean': _fmt(s.get('mean')), 'p95': _fmt(s.get('p95'))}
+                                 for h, s in f['rtt_ms_by_hops'].items()}
+        row['offered_pps'] = _fmt(f.get('offered_pps'), 3)
+
+
 class WisunStack(stacks.Stack):
     id = 'wisun'
     info = {'title': 'Wi-SUN stack (Nanostack)',

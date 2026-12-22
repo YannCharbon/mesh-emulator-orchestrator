@@ -96,6 +96,16 @@ class Stack:
     def phase_check(self, p, path, errs):
         """A check of a hand-written phase of any file, for this stack's items."""
 
+    def summary_queues(self, ph, m, row):
+        """The queue and MAC figures of a phase's row (default: stacks/wisun.py)."""
+        from stacks import wisun
+        wisun.summary_queues(m, row)
+
+    def summary_packets(self, ph, m, row):
+        """The packet figures of a phase's row (default: stacks/wisun.py)."""
+        from stacks import wisun
+        wisun.summary_packets(m, row)
+
     def summary(self, ph, m, row):
         """The stack's figures in a phase's row of the result's summary."""
 
