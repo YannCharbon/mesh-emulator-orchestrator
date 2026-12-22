@@ -727,7 +727,6 @@ void parse_commandline(struct ctxt *ctxt, int argc, char *argv[])
     static struct option all_opts[ARRAY_SIZE(opts_long) + 48];
     uint64_t mask[MAX_NODES / 64];
     char *end;
-    double d;
     int opt, n, longindex = 0;
 
     for (n = 0; opts_long[n].name; n++)
@@ -892,9 +891,7 @@ void parse_commandline(struct ctxt *ctxt, int argc, char *argv[])
                          "--vtime: expected a number of nodes from 1 to %d: %s", MAX_NODES, optarg);
                 break;
             case OPT_VTIME_END:
-                d = strtod(optarg, &end);
-                FATAL_ON(*end || !(d >= 0) || d > 1e12, 1, "--vtime-end: bad number of seconds: %s", optarg);
-                ctxt->vtime_end_us = (uint64_t)(d * 1e6 + 0.5);
+                ctxt->vtime_end_us = seconds_to_us("--vtime-end", optarg);
                 ctxt->has_vtime_end = true;
                 break;
             case OPT_POWER:

@@ -297,6 +297,10 @@ def test_end_boundary():
     check(srv.wait() == 0, "server exit")
     check([t for t, *_ in log] == [0, 3000], f"wakes {[t for t, *_ in log]}")
     check("reached 0.003000 s" in srv.output(), "virtual time reached")
+    for bad in ("x", "3s", "-1", "nan", "2e12"):
+        srv = Server(["--vtime=1", f"--vtime-end={bad}"])
+        check(srv.wait() == 1 and f"--vtime-end: bad number of seconds: {bad}" in srv.output(),
+              f"--vtime-end={bad} not refused as expected: {srv.output()[-300:]}")
 
 
 class PastDeadline(Behaviour):
