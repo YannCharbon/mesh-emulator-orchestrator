@@ -1,5 +1,5 @@
 {
-"source": "firmware repo docs/COCHANNEL_RESULTS.md \u00a74.2 and \u00a75; raw data ~/kit-runs/2026-11-09_cochannel/ (mode3/cap_l*_d*, mode3_dscan/cap_*, mode1a/cap_l50_d0, mode1a/dscan_*), tables of tests/hw/cochannel/analyze.py: one entry per power pair: PHY, file, frame length (bytes), offset of W after I (us), SIR of W (dB), valid cycles, W (the second frame) received, I (the first frame) received",
+"source": "firmware repo docs/COCHANNEL_RESULTS.md \u00a74.2 and \u00a75; raw data not published (mode3/cap_l*_d*, mode3_dscan/cap_*, mode1a/cap_l50_d0, mode1a/dscan_*), tables of tests/hw/cochannel/analyze.py: one entry per power pair: PHY, file, frame length (bytes), offset of W after I (us), SIR of W (dB), valid cycles, W (the second frame) received, I (the first frame) received",
 "points": [
 {
 "phy": "3",

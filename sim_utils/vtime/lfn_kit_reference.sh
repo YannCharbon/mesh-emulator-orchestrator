@@ -23,7 +23,7 @@
 #   better    test_lfn_better.sh: a better parent appears (move) or a
 #             marginally better one (stay).
 #
-# Seeds per case (root CLAUDE.md sizing rule): 3 for the profiles and the
+# Seeds per case (the fewest that show the result): 3 for the profiles and the
 # restarts, 2 for the others; about 6 min of wall time with 12 jobs on a
 # 24-core PC (the 72 h runs are the longest).
 #

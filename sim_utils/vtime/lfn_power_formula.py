@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The LFN power formula (root repo documents/pre-study/investigation/LFN_Capabilities_and_Power.md §5)
+"""The LFN power formula (idle() and the exchange and check terms below)
 against the emulator ledger: the JSON line of lfn_power_breakdown.py, saved as <runs>/<CASE>_s<seed>.json
 for runs of test_lfn_profiles.sh named after the cases below (LFNs at tx_power=10).
 usage: lfn_power_formula.py <runs dir>"""

@@ -2,9 +2,8 @@
 
 Runs kept for byte-for-byte non-regression. They live outside every git
 repository, in `reference-runs/` at the root of the work tree
-(`/home/yann/mesh-emulator-rework/reference-runs/`, ignored by the root
-repository's `.gitignore`); this file is the committed copy of
-`reference-runs/README.md`. Everything else is reproducible from its commits,
+(`<root>/reference-runs/` below, not published); this file is the committed
+copy of `reference-runs/README.md`. Everything else is reproducible from its commits,
 seed and options: virtual-time runs are deterministic.
 
 ## dag_simple_d776ecb (current)
@@ -16,7 +15,7 @@ seed and options: virtual-time runs are deterministic.
 | Emulator | `mesh-emulator-orchestrator` d563a37 (in-tree `build-vt`; the emulated radio receives on the channel given with UP, as the S2-LP driver does) |
 | Made with | `sim_utils/migration/nonreg_dag_simple.sh build-vt $(pwd) none <out>`; made twice, 10 of 10 seeds identical |
 | Size | 274 MB, 794 files (`seed1`–`seed10`, `seed<N>.run` the runs' outputs, `results.txt`, `make.log`, `SHA256SUMS`) |
-| Compare | `sim_utils/migration/nonreg_dag_simple.sh build-vt $(pwd) /home/yann/mesh-emulator-rework/reference-runs/dag_simple_d776ecb`; exit status 1 on any difference |
+| Compare | `sim_utils/migration/nonreg_dag_simple.sh build-vt $(pwd) <root>/reference-runs/dag_simple_d776ecb`; exit status 1 on any difference |
 | Regenerate | check out the two commits above, build `build-vt` (`docs/VIRTUAL_TIME.md` §2), then the command above; the logs must match `SHA256SUMS` (sha256 of the list: `cb9579bfcacf6667c2e85466365c5ab9073f90c2c55c82976fce7e7028b27292`) |
 
 Why new runs: the discovery-channel fix of 2026-11-20 (the MTS bench's searching routers were deaf on channel 255;
@@ -39,7 +38,7 @@ fading).
 | Emulator | `mesh-emulator-orchestrator` ac0b007 (in-tree `build-vt`) |
 | Made with | `sim_utils/migration/nonreg_dag_simple.sh build-vt $(pwd) none <out>` (emulator branch `gs12`: reference `none` makes the runs without comparing them; the options are those of every comparison) |
 | Size | 274 MB, 783 files (`seed1`–`seed10`, `seed<N>.run` the runs' outputs, `results.txt`, `SHA256SUMS`) |
-| Compare | `sim_utils/migration/nonreg_dag_simple.sh build-vt $(pwd) /home/yann/mesh-emulator-rework/reference-runs/dag_simple_8c5677e`, as for the previous runs below; exit status 1 on any difference |
+| Compare | `sim_utils/migration/nonreg_dag_simple.sh build-vt $(pwd) <root>/reference-runs/dag_simple_8c5677e`, as for the previous runs below; exit status 1 on any difference |
 | Regenerate | check out the two commits above, build `build-vt` (`docs/VIRTUAL_TIME.md` §2), then the command above; the logs must match the checksums below |
 
 Why new runs: GS12 changes the timing of every MAC retry of an FFN, so the
@@ -251,7 +250,7 @@ a690f4424794ff02eacc78dcde18e9b1f570dc603118fe2a5851c794964ac6f7  ./seed10/node1
 | Emulator | `mesh-emulator-orchestrator` 221177b |
 | Made with | `sim_utils/vtime/campaign.sh build-vt <workdir> <out> 300 1 2 3 4 5 6 7 8 9 10`, on the `tunvt` devices (`run_info.txt` of each seed) |
 | Size | 280 MB, 785 files (`seed1`–`seed10`, `out/` the campaign's outputs, `README.txt` the original note) |
-| Compare | `sim_utils/migration/nonreg_dag_simple.sh build-vt $(pwd) /home/yann/mesh-emulator-rework/reference-runs/dag_simple_b1b9cc5`: the same 10 seeds × 300 s with the current build and the legacy medium (`--medium=legacy`: the central medium, the default in virtual time since EM4, postdates these runs), each compared with `sim_utils/vtime/compare_logs.py --mask-pointers --mask-source-lines`; exit status 1 on any difference. With `TUN=none` (the default) the logs are identical to these, made on `tunvt0`: only printed heap addresses differ, which the masking hides |
+| Compare | `sim_utils/migration/nonreg_dag_simple.sh build-vt $(pwd) <root>/reference-runs/dag_simple_b1b9cc5`: the same 10 seeds × 300 s with the current build and the legacy medium (`--medium=legacy`: the central medium, the default in virtual time since EM4, postdates these runs), each compared with `sim_utils/vtime/compare_logs.py --mask-pointers --mask-source-lines`; exit status 1 on any difference. With `TUN=none` (the default) the logs are identical to these, made on `tunvt0`: only printed heap addresses differ, which the masking hides |
 | Regenerate | check out the two commits above, build `build-vt` (`docs/VIRTUAL_TIME.md` §2), then the campaign above; the logs must match the checksums below |
 
 The FAN 1.0 logs were identical to these at every stack and emulator commit
@@ -441,8 +440,8 @@ dd346ee51c8587b34f66717e1420442dd042a8dd5a8edddf3feb2c280564715f  ./seed10/node1
 
 Measurements on the MTS bench, kept as the baseline of the bench–emulator comparison (TB5). Not byte-for-byte
 references: hardware runs do not repeat exactly. Wi-SUN 0.2.9 on all 13 boards, `ws.min_sens` -93 dBm, fixed
-attenuator 40 dB. Results and method: `mesh-testbed-controller/docs/BENCH_MEASUREMENTS.md` §1–§4 and
-`documents/pre-study/investigation/Test_Bench_MTS.md` §1.6; scripts in `mts-tools`.
+attenuator 40 dB. Results, method and scripts are kept with the bench's own documentation, not in
+this repository.
 
 | Folder | What | Bench |
 | --- | --- | --- |
@@ -455,7 +454,7 @@ attenuator 40 dB. Results and method: `mesh-testbed-controller/docs/BENCH_MEASUR
 ## MTS bench measurements of 2026-11-20: searching routers and the discovery-channel bug
 
 Same bench state as above (corrected cabling, Wi-SUN 0.2.9, every node +14 dBm, attenuators 24 / 24 dB during the
-cycles). Results: `mesh-testbed-controller/docs/BENCH_MEASUREMENTS.md` §4; scripts in `mts-tools`
+cycles). Results and scripts as above
 (`bench_search_channels.py`, `search_channel_analyse.py`, `search_radio_counters.py`, `search_compare.py`).
 
 | Folder | What |

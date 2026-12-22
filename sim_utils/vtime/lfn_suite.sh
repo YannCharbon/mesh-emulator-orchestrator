@@ -6,8 +6,8 @@
 # usage: lfn_suite.sh [quick|full] <bindir> <workdir(holds examples/)> <outdir>
 #   quick  one run of each test (seed 1; the profile runs 12 h): 57 runs,
 #          about 70 s of wall time with 12 jobs on a 24-core PC
-#   full   the documented counts, at most 6 runs per check (the root
-#          CLAUDE.md sizing rule): 3 seeds per check, 6 for the checks that
+#   full   the documented counts, at most 6 runs per check: few and
+#          short runs that still show the result. 3 seeds per check, 6 for the checks that
 #          vary most (join with traffic, better parent, restart), 2 for the
 #          profile runs (48 h Balanced, 72 h Eco), one Eco run with a 4 h
 #          listen interval over 72 h, test_lfn_keyreq.sh on its seed 3:

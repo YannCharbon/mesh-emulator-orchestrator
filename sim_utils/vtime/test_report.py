@@ -393,7 +393,7 @@ def test_series(scratch):
 
 
 def main():
-    # No system temporary directory: an argument, else $TMPDIR (CLAUDE.md)
+    # No system temporary directory: an argument, else $TMPDIR
     base = sys.argv[1] if len(sys.argv) > 1 else os.environ.get('TMPDIR')
     if not base:
         print('usage: test_report.py <scratch dir> (or set TMPDIR)', file=sys.stderr)

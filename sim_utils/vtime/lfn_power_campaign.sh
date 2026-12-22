@@ -1,6 +1,5 @@
 #!/bin/bash
-# Runs behind the check of the LFN power formula (root repo
-# documents/pre-study/investigation/LFN_Capabilities_and_Power.md §6.3):
+# Runs behind the check of the LFN power formula (lfn_power_formula.py):
 # test_lfn_profiles.sh with the LFN power profile, the LFNs at +10 dBm, two
 # seeds per case, then lfn_power_breakdown.py and lfn_power_formula.py.
 # About 4 min of wall time with the cases run in parallel (the 72 h Eco run
