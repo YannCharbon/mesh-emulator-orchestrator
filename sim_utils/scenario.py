@@ -1165,13 +1165,14 @@ class Driver:
             rec['start'] = {'t_s': round(self.now, 6), 'met': True, 'detail': 'right after the previous phase'}
         t0 = self.now
         self.note(f'phase {p["name"]} starts ({rec["start"]["detail"]})')
-        # Test hooks (sim_utils/vtime/test_scenario.sh): a raw node command,
-        # an error inside the driver
-        if p.get('x_test_command'):
-            self.node('all', p['x_test_command'])
-            self.run_until(self.now)
-        if p.get('x_test_crash'):
-            raise RuntimeError('x_test_crash')
+        # Test hooks (sim_utils/vtime/test_scenario.sh, which sets the variable):
+        # a raw node command, an error inside the driver
+        if os.environ.get('WSSIM_TEST_HOOKS') == '1':
+            if p.get('x_test_command'):
+                self.node('all', p['x_test_command'])
+                self.run_until(self.now)
+            if p.get('x_test_crash'):
+                raise RuntimeError('x_test_crash')
         measure = p.get('measure', {})
         sets = set(measure.get('sets', ['traffic']))
         if 'repeat' in p:

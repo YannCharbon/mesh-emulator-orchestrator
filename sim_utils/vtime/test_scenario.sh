@@ -202,9 +202,17 @@ for c in badcmd crash intf; do
     esac
     d="$OUT/fail_$c"; rm -rf "$d"
     printf '{"format": "wssim-scenario 1", "phases": [{"name": "w", "start": {"is": "time", "t_s": 60}, "end": {"after_s": 0}}, %s]}\n' "$ph" > "$d.json"
-    WSSIM_SEED=1 TUN=none SCENARIO="$d.json" "$HERE/run.sh" "$1" "$2" "$d" 400 > "$d.out" 2>&1
+    WSSIM_TEST_HOOKS=1 WSSIM_SEED=1 TUN=none SCENARIO="$d.json" "$HERE/run.sh" "$1" "$2" "$d" 400 > "$d.out" 2>&1
     check_fail $c $? error
 done
+# the test hooks used above are ignored, as any "x_" field, without WSSIM_TEST_HOOKS=1
+d="$OUT/nohooks"; rm -rf "$d"
+printf '{"format": "wssim-scenario 1", "phases": [{"name": "x", "x_test_command": "load set payload=5", "x_test_crash": true, "end": {"after_s": 5}}]}\n' > "$d.json"
+env -u WSSIM_TEST_HOOKS WSSIM_SEED=1 TUN=none SCENARIO="$d.json" "$HERE/run.sh" "$1" "$2" "$d" 400 > "$d.out" 2>&1; RC=$?
+st=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['status'])" "$d/scenario_result.json" 2>/dev/null)
+if [ "$RC" = 0 ] && [ "$st" = completed ]; then echo "ok   test hooks ignored without WSSIM_TEST_HOOKS"
+else echo "FAIL test hooks without WSSIM_TEST_HOOKS: run status $RC, scenario status: ${st:-none} ($d.out)"; OK=1; fi
+[ "${KEEP:-0}" = 1 ] || rm -rf "$d" "$d.json" "$d.out"
 # the driver killed: the conductor sees its connection closed without "quit"
 d="$OUT/fail_kill"; rm -rf "$d"
 printf '{"format": "wssim-scenario 1", "phases": [{"name": "w", "start": {"is": "time", "t_s": 300}, "end": {"after_s": 0}}]}\n' > "$d.json"
