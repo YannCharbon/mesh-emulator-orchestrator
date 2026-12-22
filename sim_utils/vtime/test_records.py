@@ -211,10 +211,22 @@ def event_records(d, name, stack):
     return ev, res, doc
 
 
+def doc_phases(doc):
+    """The phases of a scenario, its blocks expanded."""
+    return [p['phase'] for p in scenario_schema.dry(doc)['phases']]
+
+
 def scenario_records(d, name):
     ev, res, doc = event_records(d, name, 'wisun')
     bad = []
     for e in ev:        # the values of an event are those of its sentence
+        if e['kind'] == 'load' and e['flows']:
+            left_out = f'; without a route, left out: {scenario.compress_ids(e["left_out"])}' if e['left_out'] else ''
+            want = (f'load {",".join(e["flows"])} {e["rate_pps"]:.4g} packets/s per flow ({e["members"]} routers, '
+                    f'one every {e["interval_s"]:.4g} s each), step tag {e["step_tag"]}{left_out}')
+            if e['text'] != want or e['phase'] not in [p['name'] for p in doc_phases(doc)]:
+                bad.append(f'{e}')
+            continue
         for k, v in e.items():
             words = [str(v)] if k in ('step', 'name', 'phase', 'state', 'reason', 'detail', 'spec', 'mark', 'what', 'do', 'node', 'window') else []
             if any(w not in e['text'] for w in words if w != 'None') and not (k == 'do' and v.startswith('interferer_')) \
