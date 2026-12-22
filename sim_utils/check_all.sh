@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The emulator's regression checks in one command: the FAN 1.0
-# non-regression, the LFN suite, the scenario driver's tests and the radio
-# interface's tests, each run by its own script exactly as when it is run
-# alone (sim_utils/vtime/README.md, "Classification of the scripts"). This
+# non-regression, the golden set of the server and of the central medium, the
+# stored answers of wssimserver and of the report, the determinism check, the
+# LFN suite, the scenario driver's tests and the radio interface's tests, each
+# run by its own script exactly as when it is run alone (sim_utils/vtime/README.md, "Classification of the scripts"). This
 # script runs them one after the other and summarises; it changes none of
 # them.
 #
@@ -16,7 +17,9 @@
 # Environment: REFERENCE, the permanent reference runs of the non-regression
 # (sim_utils/reference-runs.md; default: reference-runs/dag_simple_d776ecb
 # beside the work directory). Without them the non-regression is reported as
-# not run.
+# not run. GOLDEN, the baseline directory of server_compare.sh (default:
+# reference-runs/emu_golden_16d78a4 beside the work directory); without it the
+# comparison is reported as not run.
 # One line per check, "PASS", "FAIL" or "NOT RUN", then a summary; exit
 # status 1 if any check failed or did not run.
 set -u
@@ -26,6 +29,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$OUT" && OUT=$(realpath "$OUT")
 [ -z "$(ls -A "$OUT")" ] || { echo "check_all: $OUT is not empty" >&2; exit 1; }
 REFERENCE=$(realpath -m "${REFERENCE:-$(dirname "$WORK")/reference-runs/dag_simple_d776ecb}")
+GOLDEN=$(realpath -m "${GOLDEN:-$(dirname "$WORK")/reference-runs/emu_golden_16d78a4}")
 V=$HERE/vtime
 FAILED=0; NOTRUN=0; T0=$SECONDS
 
@@ -43,6 +47,14 @@ if [ -d "$REFERENCE" ]; then
 else
 	echo "NOT RUN nonreg_dag_simple (no reference runs in $REFERENCE: set REFERENCE)"; NOTRUN=$((NOTRUN + 1))
 fi
+if [ -f "$GOLDEN/expected/SAVED" ]; then
+	check server_compare env -u ONLY -u EXPECTED -u MASK_SOURCE_LINES OUT="$OUT/server_compare" "$V/server_compare.sh" compare "$BIN" "$GOLDEN"
+else
+	echo "NOT RUN server_compare (no baseline in $GOLDEN: set GOLDEN)"; NOTRUN=$((NOTRUN + 1))
+fi
+check golden_interface python3 "$V/test_golden.py" interface "$BIN/wssimserver"
+check golden_report python3 "$V/test_golden.py" report "$BIN" "$WORK" "$OUT/golden_report"
+check determinism env TUN=none "$V/determinism.sh" "$BIN" "$WORK" "$OUT/determinism" 300 1
 check lfn_suite env KEEP=0 "$V/lfn_suite.sh" quick "$BIN" "$WORK" "$OUT/lfn_suite"
 check test_report python3 "$V/test_report.py" "$OUT/test_report"
 check test_stacks python3 "$V/test_stacks.py" "$OUT/test_stacks" "$BIN"
