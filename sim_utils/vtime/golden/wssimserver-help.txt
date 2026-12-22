@@ -1,0 +1,182 @@
+broadcast server to create networks of wshwsim
+
+Usage: wssimserver [OPTIONS] SOCKET_PATH
+  -g, --group=NODES[:RSSI]  link these nodes (e.g. 0-2, or 2,5:-67.0). RSSI in dBm at the
+                            receiver. A,B:RSSI is the link A->B, and also B->A unless an
+                            option B,A:RSSI gives it (asymmetric link); a range or a list
+                            of other than two IDs sets every pair, both directions; the
+                            later option wins (warning). docs/MEDIUM.md section 2
+  --group-file=FILE         -g options from FILE, one per line, with or without "-g"
+                            (blank lines and # comments skipped): for topologies too
+                            large for the command line
+  --describe=json           print every option (type, default, preset values, help) as
+                            JSON and exit (docs/MEDIUM.md §11.12)
+  -v, --verbose             also log each connection's fd and the fd limit
+  -l, --dump                print the topology and the RSSI map
+  -f, --fpath[=FILE]        with -l, also write the edges to FILE (/tmp/graph.txt)
+  --vtime=N                 virtual time: conduct N nodes (docs/VIRTUAL_TIME.md)
+  --vtime-end=SECONDS       virtual time: end the run at this time
+  --drift=[IDS:]PPM         virtual time: clock error of these nodes (all if no IDS), in ppm;
+                            repeatable, the last one naming a node wins
+  --drift-random=PPM        virtual time: each node draws its clock error in [-PPM, +PPM]
+                            from WSSIM_SEED (a --drift naming the node takes precedence)
+  --vtime-kill=ID:SECONDS   virtual time: stop node ID at that time, outright: the conductor
+                            closes its connection and delivers nothing more to it; repeatable
+  --vtime-start=ID:SECONDS  virtual time: one more instance of node ID connects at the start
+                            (after the first one) and is welcomed at that time, once the
+                            previous one is stopped (stopped then if still running); repeatable
+  --vtime-power-up=ID:SECONDS virtual time: node ID (its first instance) is welcomed at that
+                            time instead of at 0: until then it neither runs nor hears; repeatable
+  --vtime-cut=SRC:DST:SECONDS virtual time: from that time, frames from SRC no longer reach
+                            DST (one direction); repeatable
+  --vtime-link=A:B:SECONDS:RSSI virtual time: from that time, the link between A and B has
+                            this RSSI (dBm), both directions (it must exist); repeatable
+  --vtime-drop=SRC:DST:SEQ:FROM:TO virtual time: frames from SRC with this MAC sequence
+                            number are not delivered to DST between FROM and TO s; repeatable
+  --vtime-control=SOCKET    virtual time: a scenario driver connects to this UNIX stream socket
+                            and steps the run (pause, run until, commands to the nodes and the
+                            medium; docs/SCENARIOS.md)
+  --vtime-frames=FILE       virtual time: write every frame sent (time us, sender, channel,
+                            PSDU in hex) to FILE
+  --vtime-max-msgs=N        virtual time: stop the run (status 1) if a node sends more than
+                            N messages at one virtual time, "xi" left out (100000; 0: no bound)
+  --vtime-max-queue=N       virtual time: stop the run (status 1) if more than N events are
+                            queued (4000000; 0: no bound)
+  --power=PROFILE           virtual time: record power, every node with this profile
+                            (docs/POWER_MODEL.md)
+  --power-node=IDS:PROFILE  another profile for these nodes (3, 2-5, 1,4); repeatable
+  --power-mode=[IDS:]MODE   profile values of this PHY mode (1a ... 5), common, or auto (the
+                            default: the mode the node's MAC configured); repeatable
+  --power-out=FILE          the power report (default power.json)
+  --power-log=FILE          also log every state interval of every node
+  --power-cell=MAH[:V[:EFF]] battery life for this cell (capacity, voltage, converter efficiency)
+  --medium=legacy|central   virtual time: who decides reception: the server (central, the
+                            default; docs/MEDIUM.md) or each radio (legacy: the behaviour
+                            of the permanent reference runs)
+  --medium-preset=calibrated|realistic|basic|em4  central: a set of medium options, given
+                            before the command line's own (which override it): calibrated
+                            (the default: layered receiver curve with fading, adjacent-channel
+                            table 10/40, smooth capture, PA maximum 16.9 dBm), realistic (calibrated + slow
+                            shadowing 2 dB/60 s and RSSI offset 0.9 dB, illustrative), basic
+                            (the defaults before the presets), em4 (the MVP; also implied
+                            by --medium-model=em4 without a preset); docs/MEDIUM.md §14
+  --medium-tx-ref=DBM       central: link values are the received power when the sender
+                            transmits at DBM (default: whatever its TX power)
+  --medium-tx-max=DBM|profile|off  central: the most a sender radiates, for the links
+                            that depend on its TX power (--medium-tx-ref, positions):
+                            a value (calibrated, realistic: 16.9), profile: the top of its
+                            power profile's TX table (needs --power), off (basic, em4)
+  --medium-lock-snr=DB      central: lowest SINR at which a receiver locks onto a frame (0)
+  --medium-model=fg25|em4   central: reception model: the FG25 kit measurements (fg25, the
+                            default) or the MVP's (em4: interference as noise, capture by
+                            6 dB over the SHR, no adjacent channel); docs/MEDIUM.md §2.1
+  Per PHY (MODE: 1a, 1b, 3 or other; without it, every PHY), over the model's values:
+  --medium-int-curve=[MODE:]X0,B|noise  interference bit error rate 0.5 exp(-(SIR-X0)/B),
+                            or noise: the noise curve of the SINR (fg25 3: -2.85,0.9)
+  --medium-capture-db=[MODE:]DB  a frame this much stronger captures the receiver in the
+                            capture windows (fg25: 3; em4: 6)
+  --medium-capture-early-bits=[MODE:]N|shr  early capture window, bits from the SHR's
+                            start, or the whole SHR (fg25: 1a 20, 3 37; em4: shr)
+  --medium-capture-sfd=[MODE:]on|off  capture also during the SFD (fg25: 3 on, 1a off)
+  --medium-break-db=[MODE:]DB|off  between the windows, a frame this much stronger
+                            makes both lost (fg25: 2.5; em4: off)
+  --medium-adjacent-db=[MODE:]DB|off  a frame on the next channel interferes this much
+                            weaker (fg25: 10; em4: off)
+  --medium-loss=P           every frame a receiver would decode is destroyed with probability P
+                            (independent per receiver and frame: a random-loss model; 0); bursts of
+                            frame loss: --medium-loss-burst below
+  --medium-log=FILE         central: one line per frame and receiver (t_end_us src dst
+                            frame_id outcome rx_dbm sinr_min_db)
+  Preamble sniffing (central medium, docs/MEDIUM.md §10):
+  --sniff-detect=preamble|frame  what part of a frame a sniff can detect (preamble)
+  --sniff-dwell-bits=N      bits of a frame a sniff must observe for one detection try (7)
+  --sniff-threshold=DBM|off lowest received power a sniff detects (off)
+  --sniff-curve=ber:N|SINR:P,...  detection probability of one try against its lowest
+                            SINR: the medium's bit error rate over N bits, or a table
+                            (-2.8:0,0.6:0.002,3.9:0.65,5.4:1)
+  --sniff-sfd-bits=N        bits of SFD at the end of each SHR (16)
+  --sniff-margin-bits=N     preamble bits a detection must leave before the SFD for the
+                            frame to be received (22)
+  --sniff-settle-us=N       receiver settling time: a sniff detects from N us after its
+                            receiver is on (225)
+  --sniff-log=FILE          one line per sniff (t_req node id chan t0 t1 outcome t frame_id
+                            src rssi_dbm sinr_db locked)
+  Propagation from node positions (docs/MEDIUM.md §11):
+  --positions=FILE          one node per line: ID X Y Z [FLOOR [GAIN_DBI]] (metres); the
+                            links of these nodes come from the model below, and who hears
+                            whom from their mean level; -g values override the model
+  --prop-model=indoor|logdist|freespace  path-loss model (indoor)
+  --prop-freq=MHZ           carrier frequency (915)
+  --prop-pl0=DB             path loss at 1 m (indoor: 20log10(f)-28; others: free space)
+  --prop-exp=N              distance exponent (indoor 3.3, logdist 3.0, freespace 2)
+  --prop-min-dist=M         shortest distance in the formula (1)
+  --prop-wall-db-per-m=DB   wall loss per horizontal metre (0)
+  --prop-walls=SX[,SY]:DB   walls every SX (SY) metres across x (y), DB each (none)
+  --prop-floor-db=L1[,L2..] loss for 1, 2, ... floors apart, the last step repeated
+                            beyond (indoor: 9,19,24; others: 0); one value: per floor
+  --prop-floor-height=M     floor of a node without a FLOOR column: Z / M rounded (3.5)
+  --prop-shadow=DB          shadowing sigma, same both ways (4)
+  --prop-shadow-dir=DB      shadowing sigma of each direction on its own (0)
+  --prop-shadow-node=DB     shadowing sigma of a term per node, in all its links (0)
+  --prop-gain=DBI           antenna gain of a node without a GAIN column (0)
+  --prop-tx-dbm=DBM         TX power of the hearing graph and of the RSSI map (20)
+  --prop-cutoff=DBM, --prop-margin=DB  a pair hears each other when its mean level at
+                            --prop-tx-dbm plus the margin reaches the cutoff (-125, 10)
+  --prop-dump=FILE          the computed links at start-up, one line per direction
+  --prop-dump-node=ID       with --prop-dump, only the links of this node
+  --prop-floorplan=FILE     walls and slabs with materials (docs/MEDIUM.md §11.11): the
+                            walls crossed and the slabs add their losses; without
+                            --prop-model, free space at 1 m and exponent 2
+  --prop-floor-model=cost231|slabs|table  with a floor plan, the floor term: COST 231's
+                            Lf k^((k+2)/(k+1)-b) with Lf the mean loss of the slabs crossed
+                            (cost231, the default), their sum (slabs), or --prop-floor-db
+  --prop-floor-b=B          b of the cost231 floor term (0.46)
+  --rssi-offset=DB, --rssi-noise=DB  central medium: error of the RSSI reported to the
+                            receivers, sigma per receiver (fixed) and per frame (0, 0)
+  Link variation and the receiver curve (central medium, docs/MEDIUM.md §12; off by default):
+  --medium-rx-model=empirical|layered  noise curve: today's empirical one (the default) or
+                            a steep receiver curve meant for fading
+  --medium-rx-curve=X0,B    layered curve: BER 0.5 exp(-(SNR-X0)/B) (9.0,0.9)
+  --medium-combine=max|sum|P  noise and interference: the larger error rate (max, the
+                            empirical default) or the P-norm of their equivalent powers (sum = 1,
+                            the layered default)
+  --medium-fading=K,TC_S|off  Rician fading, K factor (linear), coherence time in s
+                            (correlation e^-1 of the gain) (layered: 10,0.3)
+  --medium-fading-bc=MHZ|inf  coherence bandwidth across channels, inf: the same fading
+                            on every channel (5.5)
+  --medium-chan-spacing=KHZ channel spacing for the fading (default from the data rate:
+                            50 kbit/s 100, others 200)
+  --medium-shadowing=SIGMA_DB,TAU_S|off  slow shadowing (Gauss-Markov) (off)
+  --medium-node-share=F     share of the shadowing variance common to a node's links (0)
+  --medium-reciprocal=on|off  the same variation in both directions of a link (on)
+  --medium-burst=GOOD_S,BAD_S,DB[,link|rx|node]|off  loss bursts: mean good and bad
+                            durations, attenuation in the bad state, per link, receiver or node (off)
+  --medium-loss-burst=GOOD_S,BAD_S,LOSS[,link|rx|node]|off  frame-loss bursts: mean good and
+                            bad durations; in the bad state each frame a receiver would decode is
+                            destroyed with probability LOSS, whatever the link's level; per link,
+                            receiver or node (off)
+  --medium-var-dump=RX,TX,FROM_S,STEP_S,COUNT[,shuffle][,ch=N|hop=N][,rate=BPS]  print a
+                            link's variation and exit
+  Interference and spectrum (central medium, docs/MEDIUM.md §13):
+  --interferer=SPEC         an external interferer, KEY=VALUE,... (repeatable): chan=LIST
+                            (3, 0-34, 3/5/9), level=DBM, at=IDS:DBM (repeatable),
+                            pattern=const|periodic:PERIOD:ON[:PHASE]|ge:MEAN_ON:MEAN_OFF|
+                            burst:ON:MEAN_OFF (times in us, or with ms or s), hop=on|off,
+                            kind=noise|fsk, rate=BPS, pre=US, adj=DB/DB/..., pos=X/Y[/Z],
+                            eirp=DBM, name=NAME
+  --interferer-file=FILE    one SPEC per line (# comments)
+  --interferer-log=FILE     one line per on-interval (start_us end_us name chan)
+  --medium-adjacent-table=[MODE:]DB/DB/...  attenuation of a frame 1, 2, ... channels away
+                            (off for none; fg25: 10, nothing further away)
+  --medium-capture-model=[MODE:]step|smooth  capture and break as steps at their margins
+                            (step) or probabilities fitted to the kits (smooth)
+  --medium-capture-smooth=[MODE:]KEY=V,...  smooth model: m50, s, brk_s, early, slope, w,
+                            rise, fall
+  --medium-int-curve-presync=[MODE:]X0,B|same  interference curve of the frames already on
+                            air when the received frame's SHR ends (smooth: fitted)
+  --sniff-adjacent=off|on|detect  frames on the next channels take part in sniffing as
+                            interference and energy (on), also as detectable (detect)
+  --sniff-energy=DBM|off    also detect when the summed energy stays at or above DBM
+  --sniff-energy-us=N       averaging time of the energy detection (107)
+  --sniff-false=P|RATE/s    false detections on noise: probability per sniff window, or
+                            a rate per second of listening (0)
