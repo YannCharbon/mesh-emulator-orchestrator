@@ -159,6 +159,31 @@ class Adapter:
         """The command line of a fresh instance of node n."""
         return cmdline
 
+    # The hooks from here to cond_sets that name stacks/wisun.py do by default
+    # what the Wi-SUN nodes need: a stack without a load, or without such
+    # lines, is never asked for them.
+
+    def load_stop(self):
+        """End the application load on every node."""
+        from stacks import wisun
+        wisun.load_stop(self.d)
+
+    def load_members(self, nodes):
+        """The nodes chosen for a load: (those that take part now, those left out)."""
+        from stacks import wisun
+        return wisun.load_members(self.d, nodes)
+
+    def load_args(self, load, rate, interval, members, everyone):
+        """The nodes' arguments of a load: rate in packets/s per flow, one
+        packet every interval s per member; everyone: no node is left out."""
+        from stacks import wisun
+        return wisun.load_args(self.d, load, rate, interval, members, everyone)
+
+    def load_set(self, n=None):
+        """Send the load in force (d.load_args) to every node, or to node n, started again."""
+        from stacks import wisun
+        wisun.load_set(self.d, n)
+
     def window_metrics(self, t_from, t_to, t_eval, sets, ctr_a=None, ctr_b=None, snap_a=None, snap_b=None,
                        step=None):
         """The metrics of a window (step: the step whose own metrics these are)."""

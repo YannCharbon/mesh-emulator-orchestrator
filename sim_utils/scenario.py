@@ -526,7 +526,7 @@ class Driver:
     def apply_load(self, spec, phase_name, iteration=None, rate=None):
         """Send the load settings to every node. rate (packets/s) overrides."""
         if spec == 'off':
-            self.node('all', 'load stop')
+            self.sa.load_stop()
             self.load = None
             self.load_args = None
             self.note(f'load off', 'load', flows=[], rate_pps=0)
@@ -536,16 +536,7 @@ class Driver:
         full = load_of(base)
         flows = full['flows']
         members, why = self.select(full['nodes'])
-        # Only routers with a route now take part (a parent chain to the border
-        # router, from the samples select() just asked for): one cut off by a
-        # failure would only lower the delivery ratio
-        par = {n: p for n, p in self.run.parents(self.now).items() if n not in self.killed}
-        dep = runlog.depths(par)
-        if any(v is not None for k, v in dep.items() if k):
-            left_out = [n for n in members if dep.get(n) is None]
-            members = [n for n in members if dep.get(n) is not None]
-        else:
-            left_out = []
+        members, left_out = self.sa.load_members(members)
         m = max(len(members), 1)
         if rate is None:
             if 'rate_of' in base:
@@ -567,15 +558,9 @@ class Driver:
             raise Abort(f'load rate {rate} packets/s: nothing to send')
         interval = m / rate
         self.step = (self.step + 1) % 256
-        args = [f'flows={",".join(flows)}', f'interval_s={interval:.6f}',
-                f'down_interval_s={interval:.6f}', f'mcast_interval_s={1 / rate:.6f}',
-                f'p2p_interval_s={interval:.6f}', f'payload={full["payload_b"]}',
-                f'dist={full["dist"]}', f'echo={"true" if full["echo"] else "false"}',
-                'jitter_s=-1', 'after_ready_s=-1',
-                f'nodes={"all" if base.get("nodes") is None and not left_out else compress_ids(members)}',
-                f'step={self.step}']
-        self.load_args = ' '.join(args)
-        self.node('all', 'load set ' + self.load_args)
+        self.load_args = self.sa.load_args(full, rate, interval, members,
+                                           everyone=base.get('nodes') is None and not left_out)
+        self.sa.load_set()
         self.load = {'flows': flows, 'rate_pps': rate, 'interval_s': interval, 'members': len(members),
                      'left_out': left_out, 'member_ids': members,
                      'payload_b': full['payload_b'], 'dist': full['dist'], 'spec': base}
@@ -788,10 +773,9 @@ class Driver:
             self.release([n])
             self.run.update()
             self.sa.node_on(n)
-            # The new instance gets the load in force (its step tag included);
-            # a client of the radio interface takes no Wi-SUN command
-            if self.load_args and n not in getattr(self.run, 'if_nodes', ()):
-                self.node(str(n), f'load set {self.load_args}')
+            # The new instance gets the load in force (its step tag included)
+            if self.load_args:
+                self.sa.load_set(n)
         self.note(f'node {n} started again ({name}: {r})', 'node_started', node=n, log=name)
 
     def _link_rssi(self, x, y):

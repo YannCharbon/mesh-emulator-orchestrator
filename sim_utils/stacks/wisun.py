@@ -12,6 +12,7 @@ import runlog
 import stacks
 from measure import joined_fraction, queue_peak
 from scenario_schema import load_of
+from simlib import compress_ids
 
 
 class WisunAdapter(stacks.Adapter):
@@ -204,9 +205,43 @@ class WisunAdapter(stacks.Adapter):
                 repair_e2e_t_s=d['repair_e2e_t_s'])
 
 
-# The core's metrics read from the Wi-SUN nodes' lines (NET1) and packets
-# (runlog), called with the scenario driver as self: the default of the
-# adapter hook core_metrics (stacks.Adapter), for every stack.
+# What follows is called with the scenario driver as dr (or self): the defaults
+# of the adapter's hooks of the same names (stacks.Adapter), for every stack.
+
+# The load: the programs' generator (app_wsbrd/app_load.c), set by commands
+
+def load_stop(dr):
+    dr.node('all', 'load stop')
+
+
+def load_members(dr, nodes):
+    """Only routers with a route now take part (a parent chain to the border
+    router, from the samples select() just asked for): one cut off by a
+    failure would only lower the delivery ratio."""
+    par = {n: p for n, p in dr.run.parents(dr.now).items() if n not in dr.killed}
+    dep = runlog.depths(par)
+    if not any(v is not None for k, v in dep.items() if k):
+        return nodes, []
+    return [n for n in nodes if dep.get(n) is not None], [n for n in nodes if dep.get(n) is None]
+
+
+def load_args(dr, load, rate, interval, members, everyone):
+    return ' '.join([f'flows={",".join(load["flows"])}', f'interval_s={interval:.6f}',
+                     f'down_interval_s={interval:.6f}', f'mcast_interval_s={1 / rate:.6f}',
+                     f'p2p_interval_s={interval:.6f}', f'payload={load["payload_b"]}',
+                     f'dist={load["dist"]}', f'echo={"true" if load["echo"] else "false"}',
+                     'jitter_s=-1', 'after_ready_s=-1',
+                     f'nodes={"all" if everyone else compress_ids(members)}', f'step={dr.step}'])
+
+
+def load_set(dr, n=None):
+    if n is None:
+        dr.node('all', 'load set ' + dr.load_args)
+    elif n not in getattr(dr.run, 'if_nodes', ()):      # a client of the radio interface takes no Wi-SUN command
+        dr.node(str(n), 'load set ' + dr.load_args)
+
+
+# The core's metrics, read from the nodes' lines (NET1) and packets (runlog)
 
 def core_metrics(self, m, t_from, t_to, t_eval, sets):
     """The traffic, queue and mesh metrics over packets sent in [t_from, t_to), added to m."""
