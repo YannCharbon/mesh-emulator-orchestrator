@@ -28,7 +28,7 @@
 # lfn_suite.sh.
 # Output: <outdir>/args/results.txt (and default/results.txt), one PASS or
 # FAIL line per run; <outdir>/differences.txt with COMPARE=1.
-# Wall time: as lfn_suite.sh (quick about 1.5 min, full about 7 min with 12
+# Wall time: as lfn_suite.sh (quick about 1 min, full about 7 min with 12
 # jobs); COMPARE=1 adds one suite.
 # Exit status 0 if every run with MEDIUM_ARGS passed.
 set -u

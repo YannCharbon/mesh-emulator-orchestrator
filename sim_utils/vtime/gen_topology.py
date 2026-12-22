@@ -12,7 +12,8 @@ sim_utils/vtime/run.sh TOPO=<file>). Node 0 is the border router.
         when they are closer than the radius r that gives a mean degree D
         (default 6). RSSI falls linearly with distance, from -2 dBm at
         distance 0 to -80 dBm at r: the range of dag_simple's links
-        (-2 to -80 dBm; parents are refused below -80 dBm, DEVICE_MIN_SENS).
+        (-2 to -80 dBm; new parents are refused at -80 dBm and below:
+        DEVICE_MIN_SENS -93 dBm + CAND_PARENT_THRESHOLD 10 dB + hysteresis 3 dB).
         Nodes left out of the border router's component are linked to their
         nearest node in it (RSSI -80 dBm at most).
   grid  a square grid (the last row may be partial), border router at a

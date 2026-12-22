@@ -1,7 +1,8 @@
 #!/bin/bash
 # Live test of the scenario engine (docs/SCENARIOS.md) on dag_simple: every
 # action kind and the main trigger and end kinds in one short run, then checks
-# of scenario_result.json and report.json. About 15 s of wall time.
+# of scenario_result.json and report.json, then the failure cases. About 25 s of
+# wall time.
 #
 # usage: test_scenario.sh <bindir> <workdir(holds examples/)> <outdir>
 # Environment: WSSIM_SEED (1), KEEP=1 keeps the run directory.
