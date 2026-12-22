@@ -450,6 +450,7 @@ Field schemas are those of `--schema` (`type`, `title`, `description`, `x-unit`,
 | `action_check(a, path, errs)`, `phase_check(p, path, errs)` | checks of the fields and actions it added, in a file of any stack |
 | `summary(ph, m, row)` | its figures in a phase's row of the result's summary |
 | `summary_queues(ph, m, row)`, `summary_packets(ph, m, row)` | the queue and MAC figures and the packet figures of that row (default: as for Wi-SUN) |
+| `report_sections(data)`, `report_lines(rep)` | the sections of `report.json` read from the nodes' lines, and their lines in the text summary (default: the Wi-SUN sections `topology`, `join`, `traffic`, `nodes`, `network`, `stacks/wisun_report.py`) |
 | `adapter(driver)` | the run's adapter |
 
 **`Adapter`** (one per run; `self.d` is the driver): the hooks where the stacks differ. The names of the driver that a stack may use are listed, with their meaning, in `stacks.DRIVER`; they stay while `API` is 1, and any other name may change without notice.

@@ -28,21 +28,18 @@ Options:
 
 Standard library only.
 """
-import bisect, json, os, re, statistics, sys
+import bisect, json, os, re, statistics, sys, types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import runinfo  # noqa: E402
 import runlog  # noqa: E402
 import topology  # noqa: E402
-from measure import (OUTCOMES, joined_fraction, mean_ma, medium_shares, queue_peak, was_off,  # noqa: E402
-                     window_charge)
+import stacks  # noqa: E402
+from measure import (OUTCOMES, joined_fraction, latest, mean_ma, medium_shares, queue_peak, r4, read_jsonl,  # noqa: E402
+                     was_off, window_charge)
 from scenario_schema import SERIES_COLUMNS, plot_of, report_of  # noqa: E402
 
 FORMAT = 'wssim-report 1'
-
-def r4(v, n=4):
-    return None if v is None else round(v, n)
-
 
 def read_info(d):
     """The run's record (runinfo.load) in the words of run_info.txt that the report uses."""
@@ -152,50 +149,6 @@ def power(d):
                        'network_charge_c': r4(sum(x['charge_uc'] for x in nodes) / 1e6, 6)}}
 
 
-def steps_of(run, info, scen):
-    """The load steps: [(tag, label, t_from, t_to, extra)] from a ramp or a scenario."""
-    out = []
-    if scen:
-        tags = sorted(scen.get('steps', {}).items(), key=lambda kv: kv[1]['t_s'])
-        for i, (tag, s) in enumerate(tags):
-            t_to = tags[i + 1][1]['t_s'] if i + 1 < len(tags) else scen.get('end_t_s', s['t_s'])
-            label = s['phase'] + (f' #{s["iteration"]}' if s.get('iteration') is not None else '')
-            out.append((int(tag), label, s['t_s'], t_to, {'rate_pps': s['rate_pps'], 'interval_s': s['interval_s']}))
-        return out
-    ls = load_settings(info.get('app_opts'))
-    ramp = float(ls.get('load_ramp_step_s', 0))
-    start = float(ls.get('load_start_s', 0))
-    if ramp > 0:
-        n = int(ls.get('load_ramp_steps', 6))
-        for k in range(n):
-            out.append((k, f'step {k}', start + k * ramp, start + (k + 1) * ramp, {}))
-    return out
-
-
-def read_jsonl(path):
-    out = []
-    try:
-        for line in open(path):
-            try:
-                out.append(json.loads(line))
-            except ValueError:
-                pass
-    except OSError:
-        pass
-    return out
-
-
-def _at(samples, t):
-    """The latest sample (t, x) at or before t: x, or None."""
-    best = None
-    for tt, x in samples:
-        if tt <= t + 1e-6:
-            best = x
-        else:
-            break
-    return best
-
-
 class Series:
     """The rows of report.json "series" (docs/TRAFFIC_AND_REPORT.md §5.6):
     the main flow's packets, the NET1 samples, the medium's counters and the
@@ -238,13 +191,13 @@ class Series:
             r['queue.mean_max'] = r4(queue_peak(nd)[1])
             par = {n: x['parent'] for n, x in nd.items() if n in self.routers}
             r['mesh.joined_fraction'] = r4(joined_fraction(par, runlog.depths(par)))
-        ca, cb = _at(self.ctr, a), _at(self.ctr, b)
+        ca, cb = latest(self.ctr, a), latest(self.ctr, b)
         if cb and cb is not ca and cb['t_s'] > a:
             c0 = (ca or {}).get('counters', {})
             c1 = cb['counters']
             sh = medium_shares({k: c1.get(k, 0) - c0.get(k, 0) for k in OUTCOMES})
             r['medium.collisions'], r['medium.collision_share'] = sh['collisions'], r4(sh['collision_share'])
-        sa, sb = _at(self.snaps, a), _at(self.snaps, b)
+        sa, sb = latest(self.snaps, a), latest(self.snaps, b)
         if sb and sb is not sa and sb['t_us'] / 1e6 > a:
             span, charge = window_charge(sa, sb, from_zero=True)
             per = {n: mean_ma(q[0], span) for n, q in charge.items() if not was_off(self.off.get(n, []), a, b)}
@@ -341,19 +294,28 @@ def resolve_plots(plots, series):
     return out
 
 
+def scenario_result(d):
+    """The result of the run's scenario, or None."""
+    try:
+        with open(os.path.join(d, 'scenario_result.json')) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def stack_of_run(scen):
+    """The stack of a run, from its scenario_result() (None: Wi-SUN). A stack that is not installed: the defaults."""
+    sid = (scen or {}).get('stack', stacks.DEFAULT)
+    return stacks.Stack() if sid == stacks.DEFAULT else stacks.get(sid) or stacks.Stack()
+
+
 def report(d, top=5, pdr_min=0.99, lat_factor=3.0, tail=20.0, window_s=None):
     info = read_info(d)
     run = runlog.Run(d)
     run.update()
     srv = simserver(d)
     end_s = srv.get('reached_s') or float(info.get('vtime_end', 0) or 0)
-    scen = None
-    try:
-        scen = json.load(open(os.path.join(d, 'scenario_result.json')))
-    except (OSError, ValueError):
-        pass
-    links = topology_links(d)
-    pos = positions(info.get('sim_opts'))
+    scen = scenario_result(d)
     routers = run.routers()
     rep = {'format': FORMAT, 'run_dir': os.path.abspath(d)}
     ls = load_settings(info.get('app_opts'))
@@ -365,153 +327,10 @@ def report(d, top=5, pdr_min=0.99, lat_factor=3.0, tail=20.0, window_s=None):
                   'power_profile': info.get('power'), 'load': ls,
                   'scenario': info.get('scenario')}
 
-    # ---- topology (the end of the run): NET1 parents, else the BR's table
-    par = run.parents()
-    src = 'NET1 (each router\'s RPL preferred parent)'
-    if not par:
-        t, par = run.br_tree()
-        src = 'border router table (brtree)'
-    dep = runlog.depths(par)
-    ch = runlog.children(par)
-    t_tree, tree = run.br_tree()
-    nodes = []
-    for n in sorted(set(routers) | {0}):
-        s = run.last_net(n)
-        rpl = (s or {}).get('rpl', {})
-        ws = (s or {}).get('ws', {})
-        p = par.get(n)
-        row = {'node': n, 'parent': p, 'hops': dep.get(n), 'rank': rpl.get('rank'), 'dag_rank': rpl.get('dag_rank'),
-               'children': len(ch.get(n, [])), 'subtree': len(runlog.subtree(par, n)),
-               'rssi_to_parent_dbm': links.get((n, p)) if p is not None else None,
-               'rsl_in_dbm': ws.get('rsl_in_dbm'), 'rsl_out_dbm': ws.get('rsl_out_dbm'),
-               'in_br_table': n in tree if n else None, 'position': pos.get(n)}
-        nodes.append(row)
-    hops = [dep.get(n) for n in routers]
-    rep['topology'] = {
-        'source': src, 'br_table_t_s': t_tree, 'br_table_size': len(tree),
-        'nodes': nodes,
-        'hops_histogram': {str(h): hops.count(h) for h in sorted({h for h in hops if h is not None})},
-        'unreachable': sum(1 for h in hops if h is None),
-        'max_hops': max((h for h in hops if h is not None), default=None),
-        'max_children': max((len(v) for v in ch.values()), default=0),
-    }
-
-    # ---- join
-    ms_names = [k for k, _ in runlog.MILESTONES]
-    join = []
-    for n in routers:
-        node = run.nodes[n]
-        first = {}
-        for inst, k, t in node.ms_history:
-            if inst == 0:
-                first.setdefault(k, round(t, 3))
-        join.append(dict({'node': n, 'instances': node.instances}, **{k: first.get(k) for k in ms_names}))
-    ready = sorted(j['ready'] for j in join if j['ready'] is not None)
-    rep['join'] = {'nodes': join, 'ready': len(ready), 'of': len(routers),
-                   'ready_median_s': r4(statistics.median(ready), 2) if ready else None,
-                   'last_ready_s': ready[-1] if ready else None,
-                   'operational': sum(1 for j in join if j['operational'] is not None)}
-
-    # ---- traffic
-    t_first = min((v[0] for v in run.tx.values()), default=None)
-    t_last = end_s - tail
-    traffic = None
-    if t_first is not None:
-        traffic = {'window_s': [r4(t_first, 3), r4(t_last, 3)], 'tail_s': tail,
-                   'flows': runlog.packet_metrics(run, t_first, t_last, end_s),
-                   'skipped': len(run.skips)}
-        steps = steps_of(run, info, scen)
-        if steps:
-            rows = []
-            for tag, label, a, b, extra in steps:
-                sel = {k: v for k, v in run.tx.items() if v[3] == tag and v[0] < t_last}
-                sub = runlog.Run.__new__(runlog.Run)
-                sub.tx, sub.rx, sub.echo, sub.cfg, sub.nodes = sel, run.rx, run.echo, run.cfg, run.nodes
-                # the last step ends with the counted window (--tail)
-                b = min(b, t_last)
-                if b <= a:
-                    continue
-                pm = runlog.packet_metrics(sub, a, b, end_s)
-                rows.append(dict({'tag': tag, 'label': label, 't_from_s': r4(a, 3), 't_to_s': r4(b, 3),
-                                  'flows': pm, 'queues': step_queues(run, a, b)}, **extra))
-            traffic['steps'] = rows
-            traffic['saturation'] = saturation(rows, pdr_min, lat_factor)
-            # RTT and delay by hop count at light load: the first step
-            if rows:
-                traffic['light_load'] = {'tag': rows[0]['tag'], 'label': rows[0]['label'],
-                                         'flows': {n: {k: f[k] for k in ('sent', 'pdr', 'rtt_ms', 'rtt_ms_by_hops',
-                                                                         'latency_ms', 'latency_ms_by_hops')}
-                                                   for n, f in rows[0]['flows'].items()}}
-        flag = queue_flag(run, rep['run']['load'], rows if steps else [])
-        if flag:
-            traffic['queue_warning'] = flag
-    rep['traffic'] = traffic
-
-    # ---- bottlenecks: counters over the load period (or the whole run)
-    a = t_first if t_first is not None else 0
-    nd = runlog.net_delta(run, a, end_s)
-    npk = runlog.node_packets(run, a, t_last if t_first is not None else end_s, end_s)
-    ctr = sorted((x['t_s'], x) for x in read_jsonl(os.path.join(d, 'series_samples.jsonl')))
-    rx0, rx1 = (_at(ctr, a) or {}).get('rx', {}), (ctr[-1][1].get('rx', {}) if ctr else None)
-    table = []
-    for n, x in sorted(nd.items()):
-        row = {'node': n, 'hops': dep.get(n) if n else 0, 'children': len(ch.get(n, [])),
-               'subtree': len(runlog.subtree(par, n)) if n else len(routers),
-               'mac_q_mean': r4(x['mac_q_mean']), 'al_q_mean': r4(x['al_q_mean']),
-               'mac_q_peak': x['mac_q_peak'], 'al_q_peak': x['al_q_peak'],
-               'queue_drops': x['red_drop'], 'mac_tx': x['mac_tx'],
-               'uc_frames': x['uc_frames'], 'retries_per_frame': r4(x['retries_per_frame']),
-               'uc_retry_hist': x['uc_retry_hist'], 'give_up': x['give_up'], 'give_up_by_reason': x['uc_give_up'],
-               'sock_tx_fail': x['sock_tx_fail'], 'retry_attempts': x['mac_retry_attempts'],
-               'cca_attempts': x['mac_cca_att'], 'cca_fail': x['mac_cca_fail'], 'rx': x['mac_rx'],
-               'parent_changes': x['parent_changes'], 'parent_tx_fail': x['parent_tx_fail'],
-               'no_route': x['no_route'], 'control_messages': {k: x['ctl_' + k] for k in ('dis', 'dio', 'dao')},
-               'retries': x['retries'], 'heard': None, 'collisions': None, 'collision_share': None,
-               'sent': npk.get(n, {}).get('sent'), 'lost': npk.get(n, {}).get('lost'),
-               'loss': r4(npk.get(n, {}).get('loss'))}
-        if rx1 is not None:
-            h1, c1, _ = rx1.get(str(n), (0, 0, 0))
-            h0, c0, _ = rx0.get(str(n), (0, 0, 0))
-            row.update(heard=h1 - h0, collisions=c1 - c0, collision_share=r4((c1 - c0) / (h1 - h0)) if h1 > h0 else None)
-        row['score'] = r4(x['mac_q_mean'] + x['al_q_mean'] + 0.1 * x['red_drop'] / max(1, (end_s - a) / 60)
-                          + 0.01 * x['give_up'])
-        table.append(row)
-    for row in table:
-        why = []
-        if row['al_q_mean'] or row['mac_q_mean']:
-            if (row['al_q_mean'] or 0) + (row['mac_q_mean'] or 0) >= 0.5:
-                why.append(f'mean queue {row["al_q_mean"] + row["mac_q_mean"]:.2f} frames (adaptation '
-                           f'{row["al_q_mean"]:.2f}, MAC {row["mac_q_mean"]:.2f}), peak {row["al_q_peak"]}')
-        if row['queue_drops']:
-            why.append(f'{row["queue_drops"]} packets dropped by its full queue')
-        if row['retries_per_frame'] and row['retries_per_frame'] >= 0.3:
-            why.append(f'{row["retries_per_frame"]:.2f} MAC retries per unicast frame')
-        if row['give_up']:
-            why.append(f'{row["give_up"]} unicast frames given up by the MAC ({row["give_up_by_reason"]})')
-        if row['cca_attempts'] and row['cca_fail'] / row['cca_attempts'] > 0.05:
-            why.append(f'{100 * row["cca_fail"] / row["cca_attempts"]:.1f} % channel-access failures')
-        if row['subtree'] and row['node'] != 0:
-            why.append(f'relays for {row["subtree"]} routers below it')
-        if row['node'] == 0:
-            why.append('border router: carries every packet of the network')
-        row['reasons'] = why
-    ranked = sorted(table, key=lambda r: (-(r['score'] or 0), r['node']))
-    rep['nodes'] = {'window_s': [r4(a, 3), end_s], 'table': table,
-                    'top_bottlenecks': [{'node': r['node'], 'score': r['score'], 'reasons': r['reasons']}
-                                        for r in ranked[:top] if (r['score'] or 0) > 0],
-                    'score': 'mean queue depth (adaptation + MAC, frames) + 0.1 x queue drops per minute + '
-                             '0.01 x frames given up'}
-    rep['network'] = {'mac_frames': sum(r['mac_tx'] for r in table),
-                      'mac_unicast_frames': sum(r['uc_frames'] for r in table),
-                      'retries_per_frame': r4(runlog.retries_per_frame(nd.values())),
-                      'give_up': sum(r['give_up'] for r in table), 'sock_tx_fail': sum(r['sock_tx_fail'] for r in table),
-                      'queue_drops': sum(r['queue_drops'] for r in table),
-                      'retries': sum(r['retries'] for r in table),
-                      'collisions': sum(r['collisions'] for r in table) if rx1 is not None else None,
-                      'loss': r4(sum(r['lost'] or 0 for r in table) / sum(r['sent'] or 0 for r in table))
-                      if sum(r['sent'] or 0 for r in table) else None,
-                      'parent_changes': sum(r['parent_changes'] for r in table),
-                      'control_messages': {k: sum(r['control_messages'][k] for r in table) for k in ('dis', 'dio', 'dao')}}
+    data = types.SimpleNamespace(dir=d, run=run, info=info, load=ls, server=srv, scenario=scen, end_s=end_s, routers=routers,
+                                 links=topology_links(d), positions=positions(info.get('sim_opts')), top=top,
+                                 pdr_min=pdr_min, lat_factor=lat_factor, tail=tail)
+    rep.update(stack_of_run(scen).report_sections(data))
     rep['medium'] = srv
     rep['power'] = power(d)
     if scen:
@@ -528,111 +347,16 @@ def report(d, top=5, pdr_min=0.99, lat_factor=3.0, tail=20.0, window_s=None):
         window_s = report_of(doc)['window_s']
     rep['series'] = None
     rep['plots'] = []
-    if traffic is not None or scen or os.path.exists(os.path.join(d, 'power_snap.jsonl')):
+    if rep.get('traffic') is not None or scen or os.path.exists(os.path.join(d, 'power_snap.jsonl')):
         rep['series'] = build_series(d, run, routers, end_s, scen, window_s)
         rep['plots'] = resolve_plots(doc.get('plots'), rep['series'])
     return rep
 
 
-def step_queues(run, a, b):
-    """Queues, drops and retries of a load step, from the NET1 samples at or
-    before its start and end (their period sets the resolution)."""
-    nd = runlog.net_delta(run, a, b)
-    if not nd:
-        return None
-    node, longest = queue_peak(nd)
-    return {'mean_max': r4(longest), 'mean_max_node': node,
-            'drops': sum(x['red_drop'] for x in nd.values()), 'give_up': sum(x['give_up'] for x in nd.values()),
-            'retries_per_frame': r4(runlog.retries_per_frame(nd.values()))}
-
-
-def saturation(rows, pdr_min, lat_factor):
-    """Per flow, the first saturated step: delivery below pdr_min, or p95 RTT
-    (one-way p95 for a flow without echoes) above lat_factor x the flow's
-    first step's; overall: the earliest over the flows."""
-    out = {'criterion': f'delivery ratio < {pdr_min} or p95 delay > {lat_factor} x the first step\'s',
-           'flows': {}, 'saturated_step': None, 'last_good_step': None}
-    names = sorted({n for r in rows for n in r['flows']})
-    for name in names:
-        fo = {'saturated_step': None, 'last_good_step': None}
-        base = None
-        for r in rows:
-            f = r['flows'].get(name)
-            if not f or not f['sent']:
-                continue
-            st = f['rtt_ms'] if f['rtt_ms']['n'] else f['latency_ms']
-            pdr, p95 = f['pdr'], st.get('p95')
-            if base is None:
-                base = p95
-            if (pdr is not None and pdr < pdr_min) or (p95 is not None and base and p95 > lat_factor * base):
-                fo['saturated_step'] = r['tag']
-                fo['saturated_offered_pps'] = r4(f['offered_pps'])
-                break
-            fo['last_good_step'] = r['tag']
-            fo['capacity_offered_pps'] = r4(f['offered_pps'])
-            fo['capacity_delivered_pps'] = r4(f['delivered_pps'])
-        fo['max_delivered_pps'] = r4(max((r['flows'][name]['delivered_pps'] for r in rows if name in r['flows']),
-                                         default=None))
-        out['flows'][name] = fo
-    order = [r['tag'] for r in rows]
-    sat = [fo for fo in out['flows'].values() if fo['saturated_step'] is not None]
-    if sat:
-        first = min(sat, key=lambda fo: order.index(fo['saturated_step']))
-        out['saturated_step'] = first['saturated_step']
-        i = order.index(first['saturated_step'])
-        out['last_good_step'] = order[i - 1] if i > 0 else None
-    else:
-        out['last_good_step'] = order[-1] if order else None
-    return out
-
-
-def queue_flag(run, load_opts, rows):
-    """Whether delays were made by queues larger than a device holds: without
-    queue_limit the stack sizes the adaptation-layer queues from an unbounded
-    heap on a PC. Flags each step whose highest mean queue exceeds 16 frames."""
-    if 'queue_limit' in (load_opts or {}):
-        return None
-    peaks = {}
-    for nid in run.nodes:
-        s = run.last_net(nid)
-        if s:
-            peaks[nid] = s.get('al', {}).get('q_max', 0)
-    worst = max(peaks.items(), key=lambda kv: kv[1], default=(None, 0))
-    steps = [r['tag'] for r in rows if (r.get('queues') or {}).get('mean_max') and r['queues']['mean_max'] > 16]
-    if worst[1] <= 32 and not steps:
-        return None
-    return {'text': 'no device queue limit: queues grew beyond what a device can hold, so delays at these loads '
-                    'include waits that a device would turn into drops',
-            'al_q_peak': worst[1], 'node': worst[0], 'steps': steps}
-
-
 def summary(rep):
     lines = [f'run {rep["run_dir"]}: seed {rep["run"]["seed"]}, {rep["run"]["routers"]} routers, '
              f'{rep["run"]["virtual_s"]} s virtual, {rep["run"]["wall_s"]} s wall']
-    j = rep['join']
-    lines.append(f'join: {j["ready"]}/{j["of"]} ready, median {j["ready_median_s"]} s, last {j["last_ready_s"]} s; '
-                 f'hops {rep["topology"]["hops_histogram"]}, max children {rep["topology"]["max_children"]}')
-    tr = rep.get('traffic')
-    if tr:
-        for name, f in tr['flows'].items():
-            lines.append(f'flow {name}: {f["sent"]} sent, PDR {r4(f["pdr"])}, RTT ms {fmt(f["rtt_ms"])}, one-way ms '
-                         f'{fmt(f["latency_ms"])}')
-            for h, s in f['rtt_ms_by_hops'].items():
-                lines.append(f'   {h} hops: RTT ms {fmt(s)}')
-        for r in tr.get('steps', []):
-            for name, f in r['flows'].items():
-                q = r.get('queues') or {}
-                lines.append(f'step {r["tag"]} {r["label"]}: {name} offered {f["offered_pps"]:.3f}/s delivered '
-                             f'{f["delivered_pps"]:.3f}/s PDR {r4(f["pdr"])} RTT p95 {r4(f["rtt_ms"].get("p95"), 1)} ms; '
-                             f'queue mean max {q.get("mean_max")} (node {q.get("mean_max_node")}), retries/frame '
-                             f'{q.get("retries_per_frame")}, drops {q.get("drops")}')
-        if tr.get('saturation'):
-            lines.append(f'saturation: {tr["saturation"]}')
-    for b in rep['nodes']['top_bottlenecks']:
-        lines.append(f'bottleneck node {b["node"]} (score {b["score"]}): {"; ".join(b["reasons"])}')
-    n = rep['network']
-    lines.append(f'network: {n["mac_frames"]} MAC frames, {n["retries_per_frame"]} retries per unicast frame, '
-                 f'{n["give_up"]} given up, {n["queue_drops"]} queue drops, {n["parent_changes"]} parent changes')
+    lines += stack_of_run(scenario_result(rep['run_dir'])).report_lines(rep)
     m = rep['medium']
     lines.append(f'medium: {m.get("frames_sent")} frames, loss share {m.get("loss_share")}, collisions {m.get("collision_share")}')
     if rep['power']:
@@ -648,12 +372,6 @@ def summary(rep):
     return '\n'.join(lines)
 
 
-def fmt(s):
-    if not s.get('n'):
-        return 'n=0'
-    return f'n={s["n"]} min {s["min"]:.0f} mean {s["mean"]:.0f} p50 {s["p50"]:.0f} p95 {s["p95"]:.0f} max {s["max"]:.0f}'
-
-
 def aggregate(dirs):
     reps = []
     for d in dirs:
@@ -667,11 +385,11 @@ def aggregate(dirs):
         flows |= set(((r.get('traffic') or {}).get('flows') or {}).keys())
     out = {'format': 'wssim-report-aggregate 1', 'runs': [r['run_dir'] for r in reps],
            'seeds': [r['run']['seed'] for r in reps],
-           'join_ready_median_s': agg([r['join']['ready_median_s'] for r in reps]),
-           'join_last_ready_s': agg([r['join']['last_ready_s'] for r in reps]),
-           'max_hops': agg([r['topology']['max_hops'] for r in reps]),
-           'retries_per_frame': agg([r['network']['retries_per_frame'] for r in reps]),
-           'queue_drops': agg([r['network']['queue_drops'] for r in reps]),
+           'join_ready_median_s': agg([(r.get('join') or {}).get('ready_median_s') for r in reps]),
+           'join_last_ready_s': agg([(r.get('join') or {}).get('last_ready_s') for r in reps]),
+           'max_hops': agg([(r.get('topology') or {}).get('max_hops') for r in reps]),
+           'retries_per_frame': agg([(r.get('network') or {}).get('retries_per_frame') for r in reps]),
+           'queue_drops': agg([(r.get('network') or {}).get('queue_drops') for r in reps]),
            'flows': {}}
     for fl in sorted(flows):
         fs = [((r.get('traffic') or {}).get('flows') or {}).get(fl) for r in reps]

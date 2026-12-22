@@ -3,6 +3,7 @@
 of the medium's outcomes, the mean current of a window, the queues of a window. Each has one definition here; where two
 callers treat an incomplete record differently, their rule is a parameter. Standard library only.
 """
+import json
 
 # The outcomes of a frame at a receiver (docs/MEDIUM.md), as the medium's log and the server's counters name them
 OUTCOMES = ('ok', 'noise', 'interference', 'captured', 'below_lock', 'busy', 'not_listening', 'tx_abort', 'left')
@@ -51,3 +52,32 @@ def queue_peak(net):
 def joined_fraction(parents, depths):
     """The share of the nodes of a {node: parent} map with a route to node 0 (runlog.depths); None without a node."""
     return sum(1 for n in parents if depths.get(n) is not None) / len(parents) if parents else None
+
+
+def r4(v, n=4):
+    return None if v is None else round(v, n)
+
+
+def read_jsonl(path):
+    """The records of a file with one JSON document a line; a missing file or a broken line gives none."""
+    out = []
+    try:
+        for line in open(path):
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                pass
+    except OSError:
+        pass
+    return out
+
+
+def latest(samples, t):
+    """The latest sample (t, x) at or before t: x, or None."""
+    best = None
+    for tt, x in samples:
+        if tt <= t + 1e-6:
+            best = x
+        else:
+            break
+    return best

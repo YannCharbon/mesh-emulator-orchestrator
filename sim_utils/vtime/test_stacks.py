@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SIM = os.path.normpath(os.path.join(HERE, '..'))
 TEST_STACK = os.path.join(HERE, 'test_stack')
 sys.path.insert(0, SIM)
-import runlog, scenario, scenario_schema, stacks  # noqa: E402
+import report, runlog, scenario, scenario_schema, stacks  # noqa: E402
 
 FAILS = []
 F = scenario.FORMAT
@@ -317,6 +317,29 @@ def test_driver_names():
               f'{sorted(used - set(stacks.DRIVER))}')
 
 
+def test_report_hooks():
+    """A stack's own sections of the report stand in place of the Wi-SUN ones; a stack without the hooks has those."""
+    class Own(stacks.Stack):
+        def report_sections(self, data):
+            return {'pings': {'nodes': len(data.routers), 'end_s': data.end_s}}
+
+        def report_lines(self, rep):
+            return [f'pings: {rep["pings"]["nodes"]} nodes']
+    wisun = ['topology', 'join', 'traffic', 'nodes', 'network']
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, 'scenario_result.json'), 'w') as f:
+            json.dump({'stack': 'own', 'phases': [], 'summary': {'phases': []}}, f)
+        for st, own in ((Own(), ['pings']), (stacks.Stack(), wisun), (None, wisun)):
+            with mock.patch.object(stacks, 'get', lambda sid, st=st: st if sid == 'own' else None):
+                r = report.report(d)
+                text = report.summary(r).split('\n')
+                keys = list(r)
+                ag = report.aggregate([d])
+            check(keys[2:4 + len(own)] == ['run', *own, 'medium'] and (text[1] == 'pings: 0 nodes') == (own == ['pings'])
+                  and ag['max_hops'] == {'n': 0}, f'report: the sections {own} of a stack '
+                  + ('of its own' if own == ['pings'] else 'without the hooks' if st else 'not installed'))
+
+
 def test_shared_classes():
     """The driver runs as the program; a stack module's exceptions must be its own classes."""
     code = ('import runpy, sys; sys.path.insert(0, sys.argv[1]); import scenario_base as b\n'
@@ -339,6 +362,7 @@ def main():
     test_core()
     test_shared_classes()
     test_driver_names()
+    test_report_hooks()
     test_model()
     test_same_as_main()
     w = test_catalog()

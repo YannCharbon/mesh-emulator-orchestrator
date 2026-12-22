@@ -124,6 +124,8 @@ In the split programs (`wsbrd`, `wsnode` with `wshwsim`) the MAC runs in `wshwsi
 
 `python3 sim_utils/report.py <run dir> [--json OUT] [--top N] [--pdr-min R] [--latency-factor F] [--tail S] [--window S] [--quiet]`, run by `run.sh` at the end (§2.1). It streams every log once: 4.4 s for a 150-node, 1955-s run with 1.7 GB of logs. Times are virtual seconds since the start of the run unless the name says otherwise; `null` when a value does not exist.
 
+The sections from `topology` to `network` are read from the nodes' lines by the run's stack ([SCENARIOS.md](SCENARIOS.md) §13.4, `report_sections`; for Wi-SUN, and for a stack without that hook, `sim_utils/stacks/wisun_report.py`); the others are the same for every stack.
+
 The same as data, for programs: [report.schema.json](report.schema.json) (JSON Schema). A report of another program in this format also has `generator` and may have `stack` (its own sections, already formatted). `python3 sim_utils/vtime/test_report_schema.py [--strict] <report.json>...` checks files against it.
 
 | Key | Content |

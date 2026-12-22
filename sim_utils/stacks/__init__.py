@@ -155,6 +155,21 @@ class Stack:
     def summary(self, ph, m, row):
         """The stack's figures in a phase's row of the result's summary."""
 
+    def report_sections(self, data):
+        """The sections of a run's report read from the nodes' lines, {name:
+        content}, in the order of report.json, between "run" and "medium"
+        (default: stacks/wisun_report.py). data: dir, run (runlog.Run), info,
+        load (the load options), server (simserver.log), scenario (its result
+        or None), end_s, routers, links, positions, and the options top,
+        pdr_min, lat_factor, tail of report.py."""
+        from stacks import wisun_report
+        return wisun_report.sections(data)
+
+    def report_lines(self, rep):
+        """The lines of these sections in the report's text summary."""
+        from stacks import wisun_report
+        return wisun_report.lines(rep)
+
     def adapter(self, driver):
         raise NotImplementedError
 
