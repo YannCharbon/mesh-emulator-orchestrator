@@ -94,6 +94,11 @@ def positions(sim_opts):
     return pos
 
 
+def legacy_medium(sim_opts):
+    """Whether the run used --medium=legacy: the server prints no line about it."""
+    return re.findall(r'(?:^|\s)--medium[= ](\S+)', sim_opts or '')[-1:] == ['legacy']
+
+
 def simserver(d):
     out = {'outcomes': {}}
     try:
@@ -120,8 +125,6 @@ def simserver(d):
                 out['cca_queries'], out['cca_with_frame'] = int(m.group(1)), int(m.group(2))
             if line.startswith('virtual time: end ('):
                 out['end_reason'] = line.strip()[len('virtual time: end ('):-1]
-            if 'medium=legacy' in line or line.startswith('medium: legacy'):
-                out['preset'] = 'legacy'
     except OSError:
         pass
     heard = sum(v for k, v in out['outcomes'].items() if k != 'not_listening')
@@ -382,7 +385,8 @@ def report(d, top=5, pdr_min=0.99, lat_factor=3.0, tail=20.0, window_s=None):
     rep['run'] = {'seed': int(info.get('seed', 1)), 'nodes': int(info.get('nodes', 0) or 0),
                   'routers': len(routers), 'virtual_s': end_s, 'vtime_end_s': float(info.get('vtime_end', 0) or 0),
                   'end_reason': srv.get('end_reason'), 'wall_s': srv.get('wall_s'), 'conf': info.get('conf'),
-                  'medium_preset': srv.get('preset'), 'sim_opts': info.get('sim_opts'),
+                  'medium_preset': 'legacy' if legacy_medium(info.get('sim_opts')) else srv.get('preset'),
+                  'sim_opts': info.get('sim_opts'),
                   'power_profile': info.get('power') and info['power'].split()[0], 'load': ls,
                   'scenario': info.get('scenario', '').split()[0] if info.get('scenario') else None}
 

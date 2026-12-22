@@ -113,6 +113,10 @@ def test_report(scratch):
     check(topo[2]['parent'] == 1 and topo[2]['hops'] == 2 and topo[1]['hops'] == 1, 'topology: parents and hops')
     check(topo[1]['subtree'] == 1 and topo[0]['children'] == 1, 'topology: subtree and children')
     check(topo[2]['rssi_to_parent_dbm'] == -60, 'topology: RSSI to the parent from topology.txt')
+    check(rep['run']['medium_preset'] is None, 'run: no medium preset without a line of the server')
+    with open(os.path.join(d, 'run_info.txt'), 'a') as f:
+        f.write('sim_opts=--drift-random=20 --medium=legacy\n')
+    check(report.report(d, tail=10)['run']['medium_preset'] == 'legacy', 'run: the legacy medium, from the options of the run')
     check(rep['join']['ready'] == 2 and rep['join']['last_ready_s'] == 60.0, 'join: ready count and time')
     up = rep['traffic']['flows']['up']
     # step 0: 10 packets per router; step 1: 20 per router, 10 of router 2's lost
