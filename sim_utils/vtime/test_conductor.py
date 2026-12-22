@@ -410,6 +410,24 @@ def test_loop_queue_head():
         check(re.search(rf"t={t} us node={node} seq=\d+ {kind}\b", head), f"node {node}'s {kind} event: {head[:400]}")
 
 
+def test_dump_path():
+    """--fpath: the longest path the system opens, 4095 bytes, names the graph's file."""
+    d = os.path.join(ARGS.logdir, "graph")
+    os.makedirs(d, exist_ok=True)
+    room = 4095 - len(d) - len("graph.txt")
+    path = d + "/" * (room % 2) + "/." * (room // 2 - 1) + "//" + "graph.txt"
+    check(len(path) == 4095, f"a path of {len(path)} bytes")
+    srv = Server(["--vtime=1", "--dump", f"--fpath={path}", "-g", "1,2:-50"])
+    d1 = Driver(ARGS.sock, {1: Forever(1)})
+    d1.nodes[1].run = lambda t, frames, first=False: ([], NEVER)
+    d1.connect()
+    d1.run()
+    check(srv.wait() == 0, "server exit")
+    names = os.listdir(d)
+    shutil.rmtree(d)
+    check(names == ["graph.txt"], f"files written: {names}")
+
+
 def test_sigint():
     nodes = {n: Forever(n) for n in (1, 2)}
     srv = Server(["--vtime=2"])
@@ -1377,6 +1395,7 @@ def main():
         ("many_nodes", test_many_nodes),
         ("loop_cap", test_loop_cap),
         ("loop_queue_head", test_loop_queue_head),
+        ("dump_path", test_dump_path),
         ("sigint", test_sigint),
         ("disconnect", test_disconnect),
         ("vtime_refuses_wallclock_hello", test_vtime_refuses_wallclock_hello),

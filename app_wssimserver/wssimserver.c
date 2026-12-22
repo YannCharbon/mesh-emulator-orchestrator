@@ -878,8 +878,8 @@ void parse_commandline(struct ctxt *ctxt, int argc, char *argv[])
                 {
                     sprintf(ctxt->dump_path, "%s", "/tmp/graph.txt");
                 } else {
-                    strncpy(ctxt->dump_path, optarg, sizeof(ctxt->dump_path)-2);
-                    ctxt->dump_path[sizeof(ctxt->dump_path)-1] = '\n';
+                    strncpy(ctxt->dump_path, optarg, sizeof(ctxt->dump_path)-1);
+                    ctxt->dump_path[sizeof(ctxt->dump_path)-1] = '\0';
                 }
                 ctxt->dump2file = true;
                 break;
