@@ -256,6 +256,17 @@ def test_live(scratch, bindir):
     check(any(e['text'] == 'tick: started' for e in r['events']), 'live: a plugin\'s action without nodes')
 
 
+def test_shared_classes():
+    """The driver runs as the program; a stack module's exceptions must be its own classes."""
+    code = ('import runpy, sys; sys.path.insert(0, sys.argv[1]); import scenario_base as b\n'
+            'd = runpy.run_path(sys.argv[1] + "/scenario.py", run_name="driver")\nimport scenario\n'
+            'print(all(d[k] is getattr(b, k) is getattr(scenario, k) for k in ("Abort", "Stop", "Skip")), '
+            'd["Driver"] is scenario.Driver)')
+    r = subprocess.run([sys.executable, '-c', code, SIM], capture_output=True, text=True)
+    check(r.stdout.split() == ['True', 'False'], f'Abort, Stop and Skip: one class for the program and for the modules '
+          f'it loads ({r.stdout.strip()}{r.stderr[-200:]})')
+
+
 def main():
     base = sys.argv[1] if len(sys.argv) > 1 else os.environ.get('TMPDIR')
     if not base:
@@ -265,6 +276,7 @@ def main():
     shutil.rmtree(scratch, ignore_errors=True)
     os.makedirs(scratch)
     test_core()
+    test_shared_classes()
     test_same_as_main()
     w = test_catalog()
     test_plugin(scratch, w)

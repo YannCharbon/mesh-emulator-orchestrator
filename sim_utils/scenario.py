@@ -45,6 +45,7 @@ import runlog  # noqa: E402
 import stacks  # noqa: E402
 import topology  # noqa: E402
 
+from scenario_base import Abort, Skip, Stop  # noqa: E402,F401
 from scenario_schema import (FORMAT, METRICS, SAMPLED, BLOCKS, schema, check, dry, expand,  # noqa: E402
                              default_op, PER_NODE, RANK_METRICS, RANKED_PICKS, REPORT_WINDOW_S,
                              RANK_ALIASES, fmt_value, stack_of, catalog, not_installed)
@@ -54,18 +55,6 @@ EVENTS_FORMAT = 'wssim-scenario-events 1'     # the first line of EVENTS_FILE na
 EVENTS_FILE = 'scenario_events.jsonl'
 
 # --------------------------------------------------------------------- driver
-
-
-class Abort(Exception):
-    """The scenario cannot go on: an error (the run fails)."""
-
-
-class Stop(Exception):
-    """The scenario ends as it says (on_timeout: abort): not an error."""
-
-
-class Skip(Exception):
-    """The phase cannot act (no node selected): it is skipped, with its reason."""
 
 
 # The per-node value of each metric that has one (scenario_schema.PER_NODE)

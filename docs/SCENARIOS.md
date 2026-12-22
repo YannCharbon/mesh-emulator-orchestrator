@@ -39,7 +39,7 @@ Pieces:
 | Power snapshots | `app_wssimserver/sim_power.c` (`pwr_snapshot()`) |
 | Commands in the nodes (`load`, `stats`, `tree`, `iface`) | `app_wsbrd/app_load.c`, `net_stats.c`, `wsbr.c`, `wsrouter.c`; `"xL"` in `app_wshwsim/sl_rf_driver.c` |
 | Vocabulary, schema, blocks, validator, dry check | `sim_utils/scenario_schema.py` |
-| Driver, command line | `sim_utils/scenario.py` |
+| Driver, command line | `sim_utils/scenario.py`; the classes it shares with the modules it loads: `sim_utils/scenario_base.py` |
 | Examples | `sim_utils/scenarios/*.json` |
 | Stacks: plugin interface and registry, Wi-SUN, radio-interface clients' log reader (§13) | `sim_utils/stacks/`, `sim_utils/stacks/wisun.py`, `sim_utils/mop_log.py` |
 | Tests | `sim_utils/vtime/test_report.py` (validator), `sim_utils/vtime/test_scenario.sh` (live: every action, then the failure cases), `sim_utils/vtime/test_stacks.py` (validator and catalog without a plugin, the plugin interface with the echo test stack `sim_utils/vtime/test_stack/`) |
