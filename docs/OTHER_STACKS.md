@@ -119,6 +119,7 @@ Size campaigns to what they must show: a few seeds of a reasonable length, not m
 | File | Content |
 | --- | --- |
 | `simserver.log` | Settings of the medium and of sniffing, the power profiles (hardware kind, modes with values of their own), then at the end: virtual time reached, wakes, frames sent and delivered, outcomes at receivers, CCA queries, sniff outcomes, one power line per node; warnings about the interface |
+| `run.json`, `run_summary.json` | The same as data: the run's settings, commits and end (`sim_utils/vtime/README.md`, "The run's record"), and the closing figures of `simserver.log` ([VIRTUAL_TIME.md](VIRTUAL_TIME.md) §4.2) |
 | `medium.log` | One line per frame and receiver with its outcome (`ok`, `noise`, `interference`, `captured`, `below_lock`, `busy`, `not_listening`, `tx_abort`, `left`): [MEDIUM.md](MEDIUM.md) §7 |
 | `sniff.log` | One line per sniff: request, window, outcome (`detected`, `none`, …), frame, power, SINR, lock: [MEDIUM.md](MEDIUM.md) §10.5 |
 | `power.json` | Per node: average current, charge, time and charge per MCU and radio state, wakes, the sum check: [POWER_MODEL.md](POWER_MODEL.md) §7. `python3 sim_utils/power_summary.py <run directory>` prints a table |

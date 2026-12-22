@@ -237,7 +237,7 @@ static const struct desc *desc_find(const char *name)
     return NULL;
 }
 
-static void json_str(FILE *f, const char *s)
+void json_str(FILE *f, const char *s)
 {
     if (!s) {
         fputs("null", f);

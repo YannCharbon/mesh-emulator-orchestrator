@@ -515,7 +515,9 @@ python3 "$SIMUTILS/runinfo.py" begin "$OUT" build_dir="$BIN" work_dir="$WORK" se
 	topology="$TOPOLOGY" scenario="${SCENARIO:-}" power_profile="${POWER:-}" \
 	"${CONFS[@]}" ||
 	echo "run.sh: run.json not written" >&2
-start simserver "${SERVER[@]}"
+# The server's closing figures as JSON, beside its log (docs/VIRTUAL_TIME.md §4.2)
+start simserver env WSSIM_RUN_SUMMARY="$OUT/run_summary.json" \
+	WSSIM_COMMIT="$(sed -n 's/^emulator //p' "$BIN/commits.txt" 2>/dev/null)" "${SERVER[@]}"
 SIM_PID=$!
 for (( i = 0; i < 200; i++ )); do
 	[ -S "$SOCK" ] && break

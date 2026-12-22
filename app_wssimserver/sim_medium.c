@@ -21,6 +21,7 @@
 
 #include "common/log.h"
 #include "sim_channel.h"
+#include "sim_describe.h"
 #include "sim_interf.h"
 #include "sim_medium.h"
 #include "sim_propagation.h"
@@ -2526,6 +2527,60 @@ void med_rx_leave(int node, uint64_t now)
 
     if (l && l->active && l->t_end > now)
         med_end_lock(l, MED_LEFT, now);
+}
+
+void med_summary(FILE *f)
+{
+    int i;
+
+    fprintf(f, "\"frames\": %llu, \"outcomes\": {", (unsigned long long)med.frames);
+    for (i = 0; i < MED_OUTCOMES; i++)
+        fprintf(f, "%s\"%s\": %llu", i ? ", " : "", outcome_names[i], (unsigned long long)med.outcomes[i]);
+    fputs("},\n   \"preset\": ", f);
+    json_str(f, med_preset.name);
+    fputs(", \"preset_how\": ", f);
+    json_str(f, med_preset.name ? med_preset.how : NULL);
+    fputs(", \"preset_options\": ", f);
+    json_str(f, med_preset.name ? (med_preset.opts ? med_preset.opts : "") : NULL);
+    // null: the option that destroys frames so was not given
+    fputs(",\n   \"destroyed\": {\"random\": ", f);
+    if (med.loss > 0)
+        fprintf(f, "%llu", (unsigned long long)med.lost_random);
+    else
+        fputs("null", f);
+    fputs(", \"bursts\": ", f);
+    if (chan_loss_bursts())
+        fprintf(f, "%llu", (unsigned long long)med.lost_burst);
+    else
+        fputs("null", f);
+    fprintf(f, "},\n   \"sync_broken\": %llu, \"cca_queries\": %llu, \"cca_with_frame\": %llu, \"cca_with_interferer\": ",
+            (unsigned long long)med.broken, (unsigned long long)med.cca_queries, (unsigned long long)med.cca_energy);
+    if (intf_any())
+        fprintf(f, "%llu", (unsigned long long)med.cca_ext);
+    else
+        fputs("null", f);
+    fputs(",\n   \"sniffs\": ", f);
+    if (sn.next_serial) {
+        fprintf(f, "{\"n\": %u, \"outcomes\": {", sn.next_serial);
+        for (i = 0; i < SN_OUTCOMES; i++)
+            fprintf(f, "%s\"%s\": %llu", i ? ", " : "", sn_outcome_names[i], (unsigned long long)sn.outcomes[i]);
+        fprintf(f, "}, \"locks\": %llu, \"draws\": %llu, \"detected_energy\": %llu, \"detected_false\": %llu, "
+                "\"detected_interferer\": %llu, \"detected_adjacent\": %llu}", (unsigned long long)sn.locks,
+                (unsigned long long)sn.draws, (unsigned long long)sn.det_energy, (unsigned long long)sn.det_false,
+                (unsigned long long)sn.det_ext, (unsigned long long)sn.det_adj);
+    } else {
+        fputs("null", f);
+    }
+    fputs(",\n   \"smooth_capture\": ", f);
+    if (med.smooth_draws)
+        fprintf(f, "{\"draws\": %llu, \"below_lock_refused\": %llu}", (unsigned long long)med.smooth_draws,
+                (unsigned long long)med.smooth_below_lock);
+    else
+        fputs("null", f);
+    fputs(", ", f);
+    chan_summary(f);
+    fputs(",\n   \"interferers\": ", f);
+    intf_summary(f);
 }
 
 void med_finish(void)

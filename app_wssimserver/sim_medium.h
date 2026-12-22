@@ -61,6 +61,9 @@ bool med_central(void);
 // The run. cca_shm: the "/wssimcca" table (SIM_SHM_CCA_STRIDE bytes per
 // node); links: the "/wssimnodesinfos" table.
 void med_start(uint64_t seed, const uint8_t *cca_shm, struct node_infos *links);
+// The medium's totals as a JSON object (the run summary), from the counters
+// that med_finish() prints; before med_finish()
+void med_summary(FILE *f);
 void med_finish(void);
 // The outcome totals so far, " ok=N noise=N ..." (scenario counters)
 int med_outcomes_str(char *buf, int len);

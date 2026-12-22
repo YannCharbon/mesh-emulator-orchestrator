@@ -276,14 +276,16 @@ def checks(c):
 #      scenario_result.json  start_wall: the time of day
 #      report.json, .txt     wall_s and "... s wall": the run's wall time
 #      run.json              start_wall, end_wall, recorded_wall: the time of day
+#      run_summary.json      wall_s: the run's wall time
 # 3. What names the version and not what it does:
-#      run.json              the commits of the build ("commit"): a comparison
-#                            is made between two versions
+#      run.json, run_summary.json   the commits of the build ("commit"): a
+#                            comparison is made between two versions
 PATHS = sorted([(outd, '<OUT>'), (bindir, '<BIN>'), (work, '<WORK>')], key=lambda x: -len(x[0]))
 WALL = {'simserver.log': (rb'(?m)^(virtual time: wall |propagation: .* directions set by -g; ).*$', rb'\1<WALL>'),
         'run_info.txt': (rb'(?m)^((?:start|end)_wall=)[\d.]+$', rb'\1<WALL>'),
         'scenario_result.json': (rb'("start_wall": )[\d.]+', rb'\1<WALL>'),
         'run.json': (rb'("(?:start_wall|end_wall|recorded_wall|commit)": )(?:[\d.]+|"[^"]*")', rb'\1<WALL>'),
+        'run_summary.json': (rb'("(?:wall_s|commit)": )(?:[\d.]+|"[^"]*")', rb'\1<WALL>'),
         'report.json': (rb'("wall_s": )[\d.]+', rb'\1<WALL>'),
         'report.txt': (rb'(?m)^(run .* s virtual, )[\d.]+( s wall)', rb'\1<WALL>\2')}
 

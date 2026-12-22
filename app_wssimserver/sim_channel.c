@@ -655,6 +655,23 @@ void chan_start(uint64_t seed)
              100 * ch.lb_loss * chan_loss_bad_share());
 }
 
+void chan_summary(FILE *f)
+{
+    fputs("\"loss_bursts\": ", f);
+    if (ch.lburst)
+        fprintf(f, "{\"frames_asked\": %llu, \"in_bad_state\": %llu}", (unsigned long long)ch.lb_queries,
+                (unsigned long long)ch.lb_bad);
+    else
+        fputs("null", f);
+    fputs(", \"link_variation\": ", f);
+    if (chan_varies())
+        fprintf(f, "{\"samples\": %llu, \"in_bad_state\": %llu, \"gaussian_pairs\": %llu, \"processes_cached\": %zu, "
+                "\"processes_evicted\": %llu}", (unsigned long long)ch.samples, (unsigned long long)ch.bad_samples,
+                (unsigned long long)ch.draws, ch.used, (unsigned long long)ch.evictions);
+    else
+        fputs("null", f);
+}
+
 void chan_finish(void)
 {
     if (ch.lburst)

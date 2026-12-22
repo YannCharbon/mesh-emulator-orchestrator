@@ -2697,6 +2697,57 @@ static const char *vt_fail_reason(void)
     return stop ? "interrupted" : vt_guard_reason ? vt_guard_reason : "a node failed";
 }
 
+// The run's closing figures as JSON (format "wssim-run-summary 1"), from the
+// counters of the log's closing sentences, in the file that the environment
+// variable WSSIM_RUN_SUMMARY names (sim_utils/vtime/run.sh: <run
+// directory>/run_summary.json); none without it. WSSIM_COMMIT: what the server
+// was built from, as its launcher knows it (docs/VIRTUAL_TIME.md §4.2). A file
+// that cannot be written is left out: the log keeps the figures, and a line
+// there would read as the run's error.
+static void vt_summary(const char *reason, int status, uint64_t seed, double wall)
+{
+    const char *path = getenv("WSSIM_RUN_SUMMARY"), *commit = getenv("WSSIM_COMMIT"), *sep = "";
+    char tmp[4096];
+    FILE *f;
+    bool ok;
+
+    if (!path || !*path || snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp) || !(f = fopen(tmp, "w")))
+        return;
+    fputs("{\"format\": \"wssim-run-summary 1\",\n \"commit\": ", f);
+    json_str(f, commit && *commit ? commit : "unknown");
+    fputs(",\n \"end_reason\": ", f);
+    json_str(f, reason);
+    fprintf(f, ", \"status\": %d,\n \"seed\": %llu, \"nodes\": %d, \"reached_s\": %llu.%06llu, \"wall_s\": %.3f,\n",
+            status, (unsigned long long)seed, vt_num_nodes, (unsigned long long)(vt_now / 1000000),
+            (unsigned long long)(vt_now % 1000000), wall);
+    fprintf(f, " \"wakes\": %llu, \"frames_sent\": %llu, \"frames_delivered\": %llu,\n", (unsigned long long)vt_wakes,
+            (unsigned long long)vt_frames_in, (unsigned long long)vt_frames_out);
+    fprintf(f, " \"radio_interface\": {\"control_messages\": %llu, \"measurement_requests\": %llu, \"errors\": [",
+            (unsigned long long)vt_controls_out, (unsigned long long)vt_asks_out);
+    for (int node = 0; node < MAX_NODES; node++)
+        for (int i = 0; i < RI_ERR_COUNT; i++)
+            if (vt_ri[node].errors[i]) {
+                fprintf(f, "%s{\"node\": %d, \"n\": %llu, \"what\": ", sep, node,
+                        (unsigned long long)vt_ri[node].errors[i]);
+                json_str(f, ri_err_names[i]);
+                fputc('}', f);
+                sep = ", ";
+            }
+    fputs("]},\n \"medium\": ", f);
+    if (med_central()) {
+        fprintf(f, "{\"model\": \"central\", \"verdicts\": %llu, \"cca_answered\": %llu, \"sniffs_requested\": %llu, "
+                "\"sniff_results\": %llu,\n   ", (unsigned long long)vt_verdicts_out, (unsigned long long)vt_senses,
+                (unsigned long long)vt_sniffs_in, (unsigned long long)vt_sniff_results_out);
+        med_summary(f);
+        fputs("}}\n", f);
+    } else {
+        fputs("{\"model\": \"legacy\"}}\n", f);
+    }
+    ok = !ferror(f);
+    if (fclose(f) || !ok || rename(tmp, path))
+        unlink(tmp);
+}
+
 static int vt_run(struct ctxt *ctxt)
 {
     struct nsim_welcome welcome = { .magic = "xw", .version = NSIM_PROTO_VERSION, .seed = 1 };
@@ -2895,8 +2946,10 @@ out:
             INFO("radio interface: %llu control messages delivered to clients (%llu measurement requests)",
                  (unsigned long long)vt_controls_out, (unsigned long long)vt_asks_out);
         intf_advance(vt_now);   // the run's end, for the interferers' statistics
-        med_finish();
     }
+    vt_summary(reason, status, welcome.seed, wall);
+    if (med_central())
+        med_finish();
     for (node = 0; node < MAX_NODES; node++)
         for (i = 0; i < RI_ERR_COUNT; i++)
             if (vt_ri[node].errors[i])

@@ -19,4 +19,7 @@ struct describe_preset {
 void describe_json(FILE *f, const struct option *opts, const struct describe_preset *presets, int n_presets,
                    int default_preset);
 
+// A string as JSON, quoted and escaped; null for NULL
+void json_str(FILE *f, const char *s);
+
 #endif

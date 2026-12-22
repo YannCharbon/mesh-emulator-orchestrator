@@ -45,6 +45,9 @@ bool chan_combine_given(void);
 void chan_help(FILE *stream);
 
 void chan_start(uint64_t seed);
+// "loss_bursts" and "link_variation" of the run summary (JSON members); before
+// chan_finish()
+void chan_summary(FILE *f);
 void chan_finish(void);
 
 // Any variation process is on (the medium log then has the extra columns)

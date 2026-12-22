@@ -20,6 +20,7 @@
 #include <setjmp.h>
 #include <unistd.h>
 #include "common/log.h"
+#include "sim_describe.h"
 #include "sim_interf.h"
 #include "sim_medium.h"
 #include "sim_proto.h"
@@ -871,28 +872,55 @@ double intf_max_mw(int node, uint16_t chan, uint64_t from, uint64_t to)
     return best;
 }
 
+// The bursts of s and its time on (us) until intf.now: what was generated
+// beyond the run's end does not count
+static void intf_totals(const struct isrc *s, uint64_t *n, uint64_t *on)
+{
+    *n = s->n_gen;
+    *on = s->on_gen;
+    for (int k = s->head; k < s->n; k++) {
+        if (s->iv[k].s >= intf.now) {
+            (*n)--;
+            *on -= s->iv[k].e - s->iv[k].s;
+        } else if (s->iv[k].e > intf.now) {
+            *on -= s->iv[k].e - intf.now;
+        }
+    }
+}
+
+void intf_summary(FILE *f)
+{
+    uint64_t n, on;
+
+    fputc('[', f);
+    for (int i = 0; i < intf.n; i++) {
+        const struct isrc *s = intf.src[i];
+
+        fprintf(f, "%s\n    {\"name\": ", i ? "," : "");
+        json_str(f, s->name);
+        if (s->pattern == PAT_CONST) {
+            fprintf(f, ", \"always_on\": true, \"bursts\": null, \"on_share\": 1}");
+        } else {
+            intf_totals(s, &n, &on);
+            fprintf(f, ", \"always_on\": false, \"bursts\": %llu, \"on_share\": %.8f}", (unsigned long long)n,
+                    intf.now ? (double)on / intf.now : 0.0);
+        }
+    }
+    fputs("]", f);
+}
+
 void intf_finish(void)
 {
     struct isrc *s;
     uint64_t n, on;
-    int i, k;
+    int i;
 
     for (i = 0; i < intf.n; i++) {
         s = intf.src[i];
         if (s->pattern == PAT_CONST) {
             INFO("medium: interferer %s: on all the time", s->name);
         } else {
-            // What was generated beyond the run's end does not count
-            n = s->n_gen;
-            on = s->on_gen;
-            for (k = s->head; k < s->n; k++) {
-                if (s->iv[k].s >= intf.now) {
-                    n--;
-                    on -= s->iv[k].e - s->iv[k].s;
-                } else if (s->iv[k].e > intf.now) {
-                    on -= s->iv[k].e - intf.now;
-                }
-            }
+            intf_totals(s, &n, &on);
             INFO("medium: interferer %s: %llu bursts, on %.3f %% of %.3f s", s->name, (unsigned long long)n,
                  intf.now ? 100.0 * on / intf.now : 0.0, intf.now / 1e6);
         }

@@ -51,6 +51,9 @@ void intf_set_dynamic(void);
 const char *intf_add_runtime(const char *spec, uint64_t now, char *err, size_t errlen);
 // The interferer(s) named (or "all") stop now; returns how many
 int intf_remove_runtime(const char *name, uint64_t now);
+// The interferers' statistics up to intf_advance()'s time, as a JSON list (the
+// run summary); before intf_finish()
+void intf_summary(FILE *f);
 void intf_finish(void);
 // At least one interferer is defined
 bool intf_any(void);

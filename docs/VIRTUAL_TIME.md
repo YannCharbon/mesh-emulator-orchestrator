@@ -85,6 +85,22 @@ Each node's clock may run fast or slow against virtual time, as a crystal does.
 - **FHSS drift compensation.** The FHSS measures its drift against its parent's broadcast schedule and corrects its own timers. Upstream disables this on Linux (the POSIX timers are not stable); the simulation port's clocks are exact, so it is enabled there (`NS_PORT_SIM`). The measurement has 1 ms resolution, so with no drift it may still apply ±10 ns/ms; this changed `dag_simple` logs, not its statistics (10 seeds: 129/140 routers ready, median 146.8 s, against 130/140 and 146.6 s before).
 - **Checks.** `tests/port_sim` (timers and timestamps at ±100 ppm), `test_conductor.py` (`drift`: options, precedence, reproducible random draws within the bound). `dag_simple` with `--drift-random=20`, 10 seeds × 600 s: 130/140 routers ready, median 150.1 s.
 
+## 4.2 The server's closing figures
+
+`simserver.log` ends with sentences that give the run's totals. The server writes the same counters as JSON in the file that the environment variable `WSSIM_RUN_SUMMARY` names, and none without it; `run.sh` sets it to `<run directory>/run_summary.json`. `WSSIM_COMMIT` is the text of its `commit`, which the launcher takes from the build (`commits.txt`). The log is the same with and without them, and a file that cannot be written is left out without a word.
+
+Format `wssim-run-summary 1`:
+
+| Key | Content |
+| --- | --- |
+| `commit` | What the server was built from, or `unknown` |
+| `end_reason`, `status`, `seed`, `nodes`, `reached_s`, `wall_s` | How the run ended and the server's exit status; the virtual time reached; the time on the wall |
+| `wakes`, `frames_sent`, `frames_delivered` | Totals of the conductor |
+| `radio_interface` | `control_messages` and, of these, `measurement_requests`, delivered to clients; `errors[]`: `node`, `n`, `what` |
+| `medium` | `model`: `central` or `legacy` (the legacy medium has nothing more); `preset`, `preset_how`, `preset_options`; `frames` and `outcomes` (receptions per outcome, [MEDIUM.md](MEDIUM.md) §7); the verdicts, CCA queries and sniffs; `destroyed`, `loss_bursts`, `link_variation`, `smooth_capture`, `interferers[]` when the run has them |
+
+A figure that the log leaves out because it is 0 is 0 here. The power ledger's own lines are in `power.json`. A server that stops before the run's end (an option refused, a crash) writes no summary.
+
 ## 5. Border router in batch mode
 
 `wsbrd-inproc` still opens `tun0` and registers on D-Bus, but neither is read in batch mode. Every 30 s of virtual time it logs one line per node of the table that D-Bus `Nodes` returns (`dbus.c`, `dbus_get_nodes()`): `brtree t=<s> node=<eui64> parent=<eui64>` with real EUI-64s (the table holds IIDs, whose U/L bit is flipped back), then `brtree t=<s> nodes=<n>`. `analyze.py` uses these lines when there is no `dbus_nodes.txt`.
