@@ -449,19 +449,12 @@ class Driver:
         if rb == 'children':
             return {n: len(ch.get(n, [])) for n in cand}, [self.now, self.now]
         self.rank_sent = None
-        if rb in ('rtt.mean_ms', 'rtt.max_ms', 'loss'):
-            t_to = max(self.now - self.drain, 0)
-            t_from = max(t_to - w, 0)
-            pn = self.per_node(t_from, t_to, self.now, {'traffic'})
-            self.rank_sent = {n: x.get('sent') for n, x in pn.items()}
-        elif rb in ('medium.collisions', 'mac.collisions'):
+        if rb in ('medium.collisions', 'mac.collisions'):
             t_from = max(self.now - w, 0)
             t_to = self.now
             pn = self.per_node(t_from, t_to, self.now, {'medium'}, self.ctr_at(t_from), self.counters())
         else:
-            t_from = max(self.now - w, 0)
-            t_to = self.now
-            pn = self.per_node(t_from, t_to, self.now, {'queues'})
+            pn, t_from, t_to = self.sa.rank_nodes(rb, w)
         key = RANK_KEY[rb]
         return ({n: pn[n][key] for n in cand if n in pn and pn[n].get(key) is not None},
                 [round(t_from, 6), round(t_to, 6)])
@@ -471,22 +464,8 @@ class Driver:
         [t_from, t_to) (docs/SCENARIOS.md §4.3): packets it originated,
         retries, queues, collisions at it as a receiver, power."""
         pn = {}
-        if 'traffic' in sets:
-            for n, a in runlog.node_packets(self.run, t_from, t_to, t_eval).items():
-                r = a['rtt_ms']
-                x = pn.setdefault(n, {'sent': a['sent'], 'lost': a['lost']})
-                x.update(sent=a['sent'], lost=a['lost'])
-                if a['sent'] >= self.min_node_samples:      # too few packets: no value
-                    x.update({'loss': a['loss'], 'pdr': a['pdr'], 'rtt_mean_ms': r.get('mean'),
-                              'rtt_p95_ms': r.get('p95'), 'rtt_max_ms': r.get('max')})
-        if 'queues' in sets:
-            nd = runlog.net_delta(self.run, t_from, t_eval)
-            peaks = runlog.queue_peaks(self.run, t_from, t_eval)
-            for n, d in nd.items():
-                pn.setdefault(n, {}).update({'retries': d['retries'], 'retries_per_frame': d['retries_per_frame'],
-                                             'uc_frames': d['uc_frames'], 'give_up': d['give_up'],
-                                             'drops': d['red_drop'], 'queue_mean': d['mac_q_mean'] + d['al_q_mean'],
-                                             'queue_max': peaks.get(n)})
+        # (a driver made without its start, in a test, has no adapter: the defaults)
+        (getattr(self, 'sa', None) or stacks.Adapter(self)).node_values(pn, t_from, t_to, t_eval, sets)
         if 'medium' in sets and ctr_b is not None:
             ra = (ctr_a or {}).get('_rx', {})
             for n, (h, c, ok) in ctr_b.get('_rx', {}).items():

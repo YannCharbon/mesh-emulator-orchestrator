@@ -284,6 +284,38 @@ def core_metrics(self, m, t_from, t_to, t_eval, sets):
             m['mesh']['br_table_size'] = len(tree) if t_tree is not None else None
 
 
+def node_values(dr, pn, t_from, t_to, t_eval, sets):
+    if 'traffic' in sets:
+        for n, a in runlog.node_packets(dr.run, t_from, t_to, t_eval).items():
+            r = a['rtt_ms']
+            x = pn.setdefault(n, {'sent': a['sent'], 'lost': a['lost']})
+            x.update(sent=a['sent'], lost=a['lost'])
+            if a['sent'] >= dr.min_node_samples:        # too few packets: no value
+                x.update({'loss': a['loss'], 'pdr': a['pdr'], 'rtt_mean_ms': r.get('mean'),
+                          'rtt_p95_ms': r.get('p95'), 'rtt_max_ms': r.get('max')})
+    if 'queues' in sets:
+        nd = runlog.net_delta(dr.run, t_from, t_eval)
+        peaks = runlog.queue_peaks(dr.run, t_from, t_eval)
+        for n, d in nd.items():
+            pn.setdefault(n, {}).update({'retries': d['retries'], 'retries_per_frame': d['retries_per_frame'],
+                                         'uc_frames': d['uc_frames'], 'give_up': d['give_up'],
+                                         'drops': d['red_drop'], 'queue_mean': d['mac_q_mean'] + d['al_q_mean'],
+                                         'queue_max': peaks.get(n)})
+
+
+def rank_nodes(dr, rank_by, w):
+    if rank_by in ('rtt.mean_ms', 'rtt.max_ms', 'loss'):
+        t_to = max(dr.now - dr.drain, 0)
+        t_from = max(t_to - w, 0)
+        pn = dr.per_node(t_from, t_to, dr.now, {'traffic'})
+        dr.rank_sent = {n: x.get('sent') for n, x in pn.items()}
+    else:
+        t_from = max(dr.now - w, 0)
+        t_to = dr.now
+        pn = dr.per_node(t_from, t_to, dr.now, {'queues'})
+    return pn, t_from, t_to
+
+
 def parent_changes(self, t_from, t_to):
     """Changes to a new parent seen in the NET1 samples (resolution: their
     times), all routers."""

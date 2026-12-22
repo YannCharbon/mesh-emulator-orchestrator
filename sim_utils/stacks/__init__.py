@@ -159,9 +159,8 @@ class Adapter:
         """The command line of a fresh instance of node n."""
         return cmdline
 
-    # The hooks from here to cond_sets that name stacks/wisun.py do by default
-    # what the Wi-SUN nodes need: a stack without a load, or without such
-    # lines, is never asked for them.
+    # The hooks whose default calls stacks/wisun.py do what the Wi-SUN nodes
+    # need: for a stack without a load, or whose reader is a runlog.Run.
 
     def load_stop(self):
         """End the application load on every node."""
@@ -194,6 +193,18 @@ class Adapter:
         by d.base_metrics (default: as Wi-SUN measures them, stacks/wisun.py)."""
         from stacks import wisun
         wisun.core_metrics(self.d, m, t_from, t_to, t_eval, sets)
+
+    def node_values(self, pn, t_from, t_to, t_eval, sets):
+        """The packet and queue values of every node over a window, added to pn
+        {node: values} (the keys: scenario.PER_NODE_KEY and RANK_KEY)."""
+        from stacks import wisun
+        wisun.node_values(self.d, pn, t_from, t_to, t_eval, sets)
+
+    def rank_nodes(self, rank_by, w):
+        """The per-node values that rank the nodes by a packet or queue metric
+        over w seconds: ({node: values}, t_from, t_to)."""
+        from stacks import wisun
+        return wisun.rank_nodes(self.d, rank_by, w)
 
     def metric_value(self, m, name, top, sub):
         """A stack's metric from window metrics m (NotMine: not one of them)."""
